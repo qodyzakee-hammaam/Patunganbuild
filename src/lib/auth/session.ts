@@ -1,4 +1,5 @@
 import "server-only";
+import { io } from "next/cache";
 import { cache } from "react";
 import { unauthenticated } from "../../server/errors";
 import { createAuthClient } from "../supabase/server";
@@ -9,10 +10,13 @@ const uuid = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /**
  * Satu-satunya jalan mengambil identitas pengguna di sisi server (PRD bagian 7).
- * Token sesi diverifikasi oleh Supabase (`getClaims`), bukan sekadar dibaca dari cookie.
+ * Memanggil `await io()` terlebih dahulu karena `supabase.auth.getClaims()`
+ * membaca `Date.now()` untuk memverifikasi masa berlaku JWT, yang tidak boleh
+ * dijalankan saat runtime prerender Partial Prefetching (Next.js 16).
  * Hasilnya di-cache per request.
  */
 export const getCurrentUser = cache(async (): Promise<CurrentUser | null> => {
+  await io();
   const supabase = await createAuthClient();
   if (!supabase) return null;
 

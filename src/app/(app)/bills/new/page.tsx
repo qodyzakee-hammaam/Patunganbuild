@@ -1,3 +1,4 @@
+import { io } from "next/cache";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
 import { NewBillForm } from "../../../../components/bills/new-bill-form";
@@ -6,6 +7,7 @@ import { getViewerProfile } from "../../../../server/queries/bills";
 export const metadata = { title: "Buat tagihan" };
 
 async function NewBillContent() {
+  await io();
   const profile = await getViewerProfile();
   if (!profile) redirect("/login");
   const today = new Date().toISOString().slice(0, 10);

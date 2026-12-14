@@ -65,14 +65,15 @@ button:disabled[type="checkbox"], input:disabled { cursor: default; }
   font-weight: 720;
   font-size: 14px;
   line-height: 1.2;
-  transition: background-color .16s ease, border-color .16s ease, color .16s ease;
+  transition: background-color .16s ease, border-color .16s ease, color .16s ease, transform .14s ease, box-shadow .16s ease;
 }
-.button-primary { background: var(--accent); color: white; }
-.button-primary:hover { background: var(--accent-dark); }
-.button-outline { border-color: var(--control); }
-.button-outline:hover { background: var(--wash); border-color: var(--accent); }
+.button:active:not(:disabled) { transform: translateY(0) scale(.985); }
+.button-primary { background: var(--accent); color: white; box-shadow: 0 2px 8px #78281e24; }
+.button-primary:hover:not(:disabled) { background: var(--accent-dark); transform: translateY(-1px); box-shadow: 0 6px 16px #78281e30; }
+.button-outline { border-color: var(--control); background: transparent; }
+.button-outline:hover:not(:disabled) { background: var(--wash); border-color: var(--accent); color: var(--accent-dark); transform: translateY(-1px); }
 .button-light { background: var(--surface); color: var(--accent-dark); }
-.button-light:hover { background: var(--accent-pale); }
+.button-light:hover:not(:disabled) { background: var(--accent-pale); transform: translateY(-1px); }
 .button-light:focus-visible { outline-color: var(--surface); }
 
 .landing-header, .workspace-header { border-bottom: 1px solid var(--line); }
