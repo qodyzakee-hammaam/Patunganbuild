@@ -16,9 +16,15 @@ bun dev
 
 Open [http://localhost:3000](http://localhost:3000) with your browser to see the result.
 
-You can start editing the page by modifying `app/page.tsx`. The page auto-updates as you edit the file.
+The landing page is in `src/app/page.tsx`. Open `/bills` to try the Host and Participant demo profiles. Demo bills are stored in the current browser.
 
-This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
+## Google sign-in
+
+Copy `.env.example` to `.env.local` if you have no local environment file. Set `NEXT_PUBLIC_SUPABASE_URL` and `NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY` for the Supabase project. For a project using legacy keys, set `NEXT_PUBLIC_SUPABASE_ANON_KEY` instead of the publishable key.
+
+Enable Google in Supabase Auth and add the app's `/auth/callback` URL to Supabase Redirect URLs, for example `http://localhost:3000/auth/callback`. Use the Supabase-provided Google redirect URI in the Google OAuth configuration. [Supabase Google Auth setup](https://supabase.com/docs/guides/auth/social-login/auth-google).
+
+Invitations return to `/join/[code]` after sign-in. Google sign-in supplies an identity for the local bill demo, so participants need to open the invitation in another tab of the same browser to access a bill created there.
 
 ## Learn More
 
