@@ -1,0 +1,97 @@
+// Skema basis data Patungan. Lihat PRD.md bagian 5.
+// Konvensi: model PascalCase, tabel dan kolom snake_case lewat @map/@@map,
+// uang disimpan sebagai Int (rupiah utuh).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+  // URL koneksi diatur di prisma.config.ts (Prisma 7).
+}
+
+enum BillRole {
+  HOST
+  PESERTA
+}
+
+enum PaymentStatus {
+  BELUM
+  MENUNGGU
+  LUNAS
+}
+
+model Profile {
+  id        String   @id @db.Uuid // sama dengan auth.users.id
+  name      String
+  email     String   @unique
+  createdAt DateTime @default(now()) @map("created_at")
+
+  hostedBills Bill[]       @relation("BillHost")
+  memberships BillMember[]
+  eats        ItemEater[]
+
+  @@map("profiles")
+}
+
+model Bill {
+  id             String   @id @default(uuid()) @db.Uuid
+  title          String
+  billDate       DateTime @map("bill_date") @db.Date
+  taxPercent     Decimal  @default(0) @map("tax_percent") @db.Decimal(5, 2)
+  servicePercent Decimal  @default(0) @map("service_percent") @db.Decimal(5, 2)
+  hostId         String   @map("host_id") @db.Uuid
+  inviteCode     String   @unique @map("invite_code")
+  locked         Boolean  @default(false)
+  createdAt      DateTime @default(now()) @map("created_at")
+
+  host    Profile      @relation("BillHost", fields: [hostId], references: [id])
+  members BillMember[]
+  items   Item[]
+
+  @@index([hostId])
+  @@map("bills")
+}
+
+model BillMember {
+  billId   String        @map("bill_id") @db.Uuid
+  userId   String        @map("user_id") @db.Uuid
+  role     BillRole      @default(PESERTA)
+  status   PaymentStatus @default(BELUM)
+  joinedAt DateTime      @default(now()) @map("joined_at")
+
+  bill Bill    @relation(fields: [billId], references: [id], onDelete: Cascade)
+  user Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([billId, userId])
+  @@index([userId])
+  @@map("bill_members")
+}
+
+model Item {
+  id     String @id @default(uuid()) @db.Uuid
+  billId String @map("bill_id") @db.Uuid
+  name   String
+  price  Int // rupiah per satuan
+  qty    Int    @default(1)
+
+  bill   Bill        @relation(fields: [billId], references: [id], onDelete: Cascade)
+  eaters ItemEater[]
+
+  @@index([billId])
+  @@map("items")
+}
+
+model ItemEater {
+  itemId String @map("item_id") @db.Uuid
+  userId String @map("user_id") @db.Uuid
+
+  item Item    @relation(fields: [itemId], references: [id], onDelete: Cascade)
+  user Profile @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@id([itemId, userId])
+  @@index([userId])
+  @@map("item_eaters")
+}
