@@ -10,6 +10,7 @@ const { createBill, deleteBill, getBillDetail, listBillsForUser, setBillLock } =
 );
 const { createItem, deleteItem, setItemEater, updateItem } = await import("../../src/server/services/item.service");
 const { getInvitationPreview, joinBillByCode, removeMember } = await import("../../src/server/services/member.service");
+const { listNotificationsForUser, markNotificationsRead } = await import("../../src/server/services/notification.service");
 const { ensureProfile } = await import("../../src/server/services/profile.service");
 const { claimPayment, confirmPayment, resetPayment } = await import("../../src/server/services/payment.service");
 
@@ -269,5 +270,81 @@ describe("backend services and policies", () => {
 
     const unknown = await getInvitationPreview("ZZZZZZ", guest.id);
     expect(unknown).toBeNull();
+  });
+
+  it("sends notifications only to the opposite party (never the actor) and scopes mark-as-read", async () => {
+    const host = await createAuthUser(prisma, "Raka");
+    const nadia = await createAuthUser(prisma, "Nadia");
+
+    const { id: billId, inviteCode } = await createBill(host.id, {
+      title: "Makan siang",
+      date: "2026-12-15",
+      taxPercent: 0,
+      servicePercent: 0,
+    });
+    expect(await listNotificationsForUser(host.id)).toHaveLength(0);
+
+    // Peserta bergabung → hanya Host yang menerima notifikasi
+    await joinBillByCode(nadia.id, inviteCode);
+    expect((await listNotificationsForUser(host.id)).map((n) => n.message)).toEqual([
+      "Nadia bergabung sebagai peserta.",
+    ]);
+    expect(await listNotificationsForUser(nadia.id)).toHaveLength(0);
+
+    // Host menambah item → hanya Peserta yang menerima notifikasi
+    const item = await createItem(host.id, {
+      billId,
+      name: "Nasi goreng",
+      price: 30_000,
+      qty: 1,
+      eaterIds: [],
+    });
+    expect(await listNotificationsForUser(host.id)).toHaveLength(1);
+    expect((await listNotificationsForUser(nadia.id)).map((n) => n.message)).toEqual([
+      "Raka menambahkan item “Nasi goreng”.",
+    ]);
+
+    // Peserta memilih item → hanya Host yang menerima notifikasi
+    await setItemEater(nadia.id, { billId, itemId: item.id, included: true });
+    expect((await listNotificationsForUser(host.id))[0].message).toBe("Nadia memilih item “Nasi goreng”.");
+    expect(await listNotificationsForUser(nadia.id)).toHaveLength(1);
+
+    // Host mengunci pilihan → hanya Peserta yang menerima notifikasi
+    await setBillLock(billId, host.id, true);
+    expect(await listNotificationsForUser(host.id)).toHaveLength(2);
+    expect((await listNotificationsForUser(nadia.id))[0]).toMatchObject({
+      message: "Raka mengunci pilihan item.",
+      destination: "settle",
+    });
+
+    // Peserta menandai bayar → hanya Host yang menerima notifikasi
+    await claimPayment(billId, nadia.id);
+    const hostAfterClaim = await listNotificationsForUser(host.id);
+    expect(hostAfterClaim).toHaveLength(3);
+    expect(hostAfterClaim[0]).toMatchObject({
+      message: "Nadia menandai pembayarannya sudah dikirim.",
+      destination: "settle",
+      read: false,
+    });
+    expect(await listNotificationsForUser(nadia.id)).toHaveLength(2);
+
+    // Host mengonfirmasi pembayaran → hanya Peserta yang menerima notifikasi
+    await confirmPayment(billId, host.id, nadia.id);
+    expect(await listNotificationsForUser(host.id)).toHaveLength(3);
+    const nadiaAfterConfirm = await listNotificationsForUser(nadia.id);
+    expect(nadiaAfterConfirm).toHaveLength(3);
+    expect(nadiaAfterConfirm[0]).toMatchObject({
+      message: "Raka mengonfirmasi pembayaran Nadia.",
+      destination: "settle",
+    });
+
+    // Nadia tidak dapat menandai notifikasi milik Host sebagai dibaca
+    const wrongMark = await markNotificationsRead(nadia.id, [hostAfterClaim[0].id]);
+    expect(wrongMark.updatedCount).toBe(0);
+
+    // Host menandai notifikasinya sendiri sebagai dibaca
+    const rightMark = await markNotificationsRead(host.id, [hostAfterClaim[0].id]);
+    expect(rightMark.updatedCount).toBe(1);
+    expect((await listNotificationsForUser(host.id))[0].read).toBe(true);
   });
 });

@@ -1,10 +1,11 @@
 import "server-only";
 import { getCurrentUser, requireUser } from "../../lib/auth/session";
-import type { BillDetailDto, BillListItemDto, InvitationPreviewDto } from "../../types/bill";
+import type { BillDetailDto, BillListItemDto, InvitationPreviewDto, NotificationDto } from "../../types/bill";
 import { idSchema, inviteCodeSchema } from "../../validations/common";
 import { AppError, notFound } from "../errors";
 import { getBillDetail, listBillsForUser } from "../services/bill.service";
 import { getInvitationPreview } from "../services/member.service";
+import { listNotificationsForUser } from "../services/notification.service";
 import { ensureProfile, type UserProfileDto } from "../services/profile.service";
 
 /** Data Access Layer untuk Server Components agar app tidak mengimpor services/prisma langsung. */
@@ -51,4 +52,9 @@ export async function getMyInvitationPreview(code: string): Promise<InvitationPr
   const user = await requireUser();
   await ensureProfile({ id: user.id, email: user.email });
   return getInvitationPreview(parsed.data, user.id);
+}
+
+export async function getMyNotifications(): Promise<NotificationDto[]> {
+  const user = await requireUser();
+  return listNotificationsForUser(user.id);
 }

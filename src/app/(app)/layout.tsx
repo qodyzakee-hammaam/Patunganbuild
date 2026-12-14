@@ -1,12 +1,19 @@
 import { Suspense } from "react";
-import { Brand } from "../../components/ui/brand";
 import { WorkspaceNavClient } from "../../components/bills/workspace-nav";
-import { getViewerProfile } from "../../server/queries/bills";
+import { Brand } from "../../components/ui/brand";
+import { getMyNotifications, getViewerProfile } from "../../server/queries/bills";
 import "./workspace.css";
 
 async function WorkspaceNavServer() {
   const profile = await getViewerProfile();
-  return <WorkspaceNavClient profileName={profile?.name ?? null} />;
+  const notifications = profile ? await getMyNotifications() : [];
+  return (
+    <WorkspaceNavClient
+      userId={profile?.id ?? null}
+      profileName={profile?.name ?? null}
+      notifications={notifications}
+    />
+  );
 }
 
 export default function WorkspaceLayout({ children }: Readonly<{ children: React.ReactNode }>) {

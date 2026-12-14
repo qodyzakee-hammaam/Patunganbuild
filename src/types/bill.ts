@@ -75,6 +75,18 @@ export type InvitationPreviewDto = {
   alreadyMember: boolean;
 };
 
+export type NotificationDestination = "bill" | "settle";
+
+export type NotificationDto = {
+  id: string;
+  billId: string;
+  billTitle: string;
+  message: string;
+  destination: NotificationDestination;
+  read: boolean;
+  createdAt: string;
+};
+
 export type ActionFailure = {
   ok: false;
   code: AppErrorCode | "INTERNAL";

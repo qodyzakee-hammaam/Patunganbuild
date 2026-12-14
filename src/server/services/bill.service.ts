@@ -13,6 +13,7 @@ import {
   toBillDetailDto,
   toBillListItemDto,
 } from "./bill.mapper";
+import { createNotifications } from "./notification.service";
 
 const inviteAlphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
 
@@ -53,7 +54,7 @@ export async function getBillDetail(billId: string, userId: string): Promise<Bil
  * dalam satu transaksi (PRD bagian 5).
  */
 export async function createBill(userId: string, input: CreateBillInput): Promise<{ id: string; inviteCode: string }> {
-  const profile = await prisma.profile.findUnique({ where: { id: userId }, select: { id: true } });
+  const profile = await prisma.profile.findUnique({ where: { id: userId }, select: { id: true, name: true } });
   if (!profile) throw conflict("Profil pengguna belum tersedia. Coba masuk ulang.");
 
   const billDate = new Date(`${input.date}T00:00:00.000Z`);
@@ -109,6 +110,14 @@ export async function setBillLock(billId: string, userId: string, locked: boolea
       where: { id: billId },
       data: { locked },
       select: { locked: true },
+    });
+    const actorName = bill.members.find((member) => member.userId === userId)?.user.name ?? "Host";
+    await createNotifications(tx, {
+      billId,
+      message: `${actorName} ${locked ? "mengunci pilihan item" : "membuka kembali pilihan item"}.`,
+      destination: locked ? "SETTLE" : "BILL",
+      recipientIds: bill.members.filter((member) => member.role === "PESERTA").map((member) => member.userId),
+      excludeUserId: userId,
     });
     return updated;
   });

@@ -6,6 +6,7 @@ import type { InvitationPreviewDto } from "../../types/bill";
 import { conflict, notFound } from "../errors";
 import { requireHost } from "../policies/bill.policy";
 import { formatIsoDate, loadBillOrThrow, lockBillRow, resetChangedPaymentStatuses } from "./bill.mapper";
+import { createNotifications } from "./notification.service";
 
 /** Ringkasan minimal undangan sebelum bergabung (tanpa membocorkan item atau email anggota). */
 export async function getInvitationPreview(code: string, userId: string): Promise<InvitationPreviewDto | null> {
@@ -37,7 +38,7 @@ export async function joinBillByCode(
   userId: string,
   code: string,
 ): Promise<{ billId: string; alreadyMember: boolean }> {
-  const profile = await prisma.profile.findUnique({ where: { id: userId }, select: { id: true } });
+  const profile = await prisma.profile.findUnique({ where: { id: userId }, select: { id: true, name: true } });
   if (!profile) throw conflict("Profil pengguna belum tersedia. Coba masuk ulang.");
 
   const found = await prisma.bill.findUnique({
@@ -53,6 +54,7 @@ export async function joinBillByCode(
         where: { id: found.id },
         select: {
           id: true,
+          hostId: true,
           locked: true,
           members: { select: { userId: true } },
         },
@@ -73,6 +75,12 @@ export async function joinBillByCode(
 
       await tx.billMember.create({
         data: { billId: bill.id, userId, role: "PESERTA", status: "BELUM" },
+      });
+      await createNotifications(tx, {
+        billId: bill.id,
+        message: `${profile.name} bergabung sebagai peserta.`,
+        recipientIds: [bill.hostId],
+        excludeUserId: userId,
       });
       return { billId: bill.id, alreadyMember: false };
     });
@@ -98,6 +106,9 @@ export async function removeMember(billId: string, actorId: string, targetUserId
 
     await tx.itemEater.deleteMany({
       where: { userId: targetUserId, item: { billId } },
+    });
+    await tx.notification.deleteMany({
+      where: { billId, recipientId: targetUserId },
     });
     await tx.billMember.delete({
       where: { billId_userId: { billId, userId: targetUserId } },

@@ -82,6 +82,8 @@ describe("Row Level Security policies", () => {
       taxPercent: 0,
       servicePercent: 0,
     });
+    const pesertaB = await createAuthUser(prisma, "PesertaB");
+    await joinBillByCode(pesertaB.id, billB.inviteCode);
     await createItem(hostB.id, {
       billId: billB.id,
       name: "Menu B",
@@ -116,6 +118,26 @@ describe("Row Level Security policies", () => {
       tx.$queryRaw<{ user_id: string }[]>`SELECT user_id FROM public.bill_members`,
     );
     expect(new Set(hostAMembers.map((r) => r.user_id))).toEqual(new Set([hostA.id, pesertaA1.id, pesertaA2.id]));
+
+    // Notifications RLS: Peserta A1 sees only own notifications, never Host B's or Host A's
+    const a1Notifications = await asRole("authenticated", pesertaA1.id, (tx) =>
+      tx.$queryRaw<{ recipient_id: string }[]>`SELECT recipient_id FROM public.notifications`,
+    );
+    expect(a1Notifications.length).toBeGreaterThan(0);
+    expect(a1Notifications.every((row) => row.recipient_id === pesertaA1.id)).toBe(true);
+
+    const bNotifications = await asRole("authenticated", hostB.id, (tx) =>
+      tx.$queryRaw<{ recipient_id: string }[]>`SELECT recipient_id FROM public.notifications`,
+    );
+    expect(bNotifications.length).toBeGreaterThan(0);
+    expect(bNotifications.every((row) => row.recipient_id === hostB.id)).toBe(true);
+
+    // Authenticated client cannot write directly to notifications
+    await expect(
+      asRole("authenticated", pesertaA1.id, (tx) =>
+        tx.$executeRaw`UPDATE public.notifications SET read_at = now() WHERE recipient_id = ${pesertaA1.id}::uuid`,
+      ),
+    ).rejects.toThrow();
   });
 
   it("forbids authenticated clients from mutating payment status or items directly", async () => {

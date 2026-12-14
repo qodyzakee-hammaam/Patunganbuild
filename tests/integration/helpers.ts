@@ -33,5 +33,5 @@ export async function createAuthUser(
 }
 
 export async function cleanupTestDatabase(prisma: typeof import("../../src/lib/prisma").prisma) {
-  await prisma.$executeRaw`TRUNCATE TABLE public.item_eaters, public.items, public.bill_members, public.bills, public.profiles, auth.users CASCADE`;
+  await prisma.$executeRaw`TRUNCATE TABLE public.notifications, public.item_eaters, public.items, public.bill_members, public.bills, public.profiles, auth.users CASCADE`;
 }

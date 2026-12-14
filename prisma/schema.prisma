@@ -23,15 +23,21 @@ enum PaymentStatus {
   LUNAS
 }
 
+enum NotificationDestination {
+  BILL
+  SETTLE
+}
+
 model Profile {
   id        String   @id @db.Uuid // sama dengan auth.users.id
   name      String
   email     String   @unique
   createdAt DateTime @default(now()) @map("created_at")
 
-  hostedBills Bill[]       @relation("BillHost")
-  memberships BillMember[]
-  eats        ItemEater[]
+  hostedBills   Bill[]         @relation("BillHost")
+  memberships   BillMember[]
+  eats          ItemEater[]
+  notifications Notification[]
 
   @@map("profiles")
 }
@@ -47,9 +53,10 @@ model Bill {
   locked         Boolean  @default(false)
   createdAt      DateTime @default(now()) @map("created_at")
 
-  host    Profile      @relation("BillHost", fields: [hostId], references: [id])
-  members BillMember[]
-  items   Item[]
+  host          Profile        @relation("BillHost", fields: [hostId], references: [id])
+  members       BillMember[]
+  items         Item[]
+  notifications Notification[]
 
   @@index([hostId])
   @@map("bills")
@@ -94,4 +101,21 @@ model ItemEater {
   @@id([itemId, userId])
   @@index([userId])
   @@map("item_eaters")
+}
+
+model Notification {
+  id          String                  @id @default(uuid()) @db.Uuid
+  billId      String                  @map("bill_id") @db.Uuid
+  recipientId String                  @map("recipient_id") @db.Uuid
+  message     String
+  destination NotificationDestination @default(BILL)
+  readAt      DateTime?               @map("read_at")
+  createdAt   DateTime                @default(now()) @map("created_at")
+
+  bill      Bill    @relation(fields: [billId], references: [id], onDelete: Cascade)
+  recipient Profile @relation(fields: [recipientId], references: [id], onDelete: Cascade)
+
+  @@index([recipientId, createdAt(sort: Desc)])
+  @@index([billId])
+  @@map("notifications")
 }

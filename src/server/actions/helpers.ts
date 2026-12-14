@@ -37,6 +37,7 @@ export async function runAction<T>(fn: () => Promise<T>): Promise<ActionResult<T
 }
 
 export function revalidateBillPaths(billId?: string) {
+  revalidatePath("/", "layout");
   revalidatePath("/bills");
   if (billId) {
     revalidatePath(`/bills/${billId}`);

@@ -5,6 +5,7 @@ import type { CreateItemInput, UpdateItemInput } from "../../validations/item";
 import { conflict, invalid, notFound } from "../errors";
 import { requireHost, requireSelfOrHost } from "../policies/bill.policy";
 import { loadBillOrThrow, lockBillRow, resetChangedPaymentStatuses } from "./bill.mapper";
+import { createNotifications } from "./notification.service";
 
 function assertUnlocked(locked: boolean) {
   if (locked) throw conflict("Pilihan item sudah dikunci.");
@@ -46,6 +47,13 @@ export async function createItem(userId: string, input: CreateItemInput): Promis
     });
 
     await resetChangedPaymentStatuses(tx, input.billId, before);
+    const actorName = before.members.find((member) => member.userId === userId)?.user.name ?? "Host";
+    await createNotifications(tx, {
+      billId: input.billId,
+      message: `${actorName} menambahkan item “${input.name}”.`,
+      recipientIds: before.members.filter((member) => member.role === "PESERTA").map((member) => member.userId),
+      excludeUserId: userId,
+    });
     return created;
   });
 }
@@ -79,6 +87,13 @@ export async function updateItem(userId: string, input: UpdateItemInput): Promis
     });
 
     await resetChangedPaymentStatuses(tx, input.billId, before);
+    const actorName = before.members.find((member) => member.userId === userId)?.user.name ?? "Host";
+    await createNotifications(tx, {
+      billId: input.billId,
+      message: `${actorName} memperbarui item “${input.name}”.`,
+      recipientIds: before.members.filter((member) => member.role === "PESERTA").map((member) => member.userId),
+      excludeUserId: userId,
+    });
     return { id: input.itemId };
   });
 }
@@ -95,6 +110,13 @@ export async function deleteItem(userId: string, billId: string, itemId: string)
 
     await tx.item.delete({ where: { id: itemId } });
     await resetChangedPaymentStatuses(tx, billId, before);
+    const actorName = before.members.find((member) => member.userId === userId)?.user.name ?? "Host";
+    await createNotifications(tx, {
+      billId,
+      message: `${actorName} menghapus item “${existing.name}”.`,
+      recipientIds: before.members.filter((member) => member.role === "PESERTA").map((member) => member.userId),
+      excludeUserId: userId,
+    });
   });
 }
 
@@ -135,5 +157,14 @@ export async function setItemEater(
     }
 
     await resetChangedPaymentStatuses(tx, input.billId, before);
+    const actor = before.members.find((member) => member.userId === actorId);
+    const actorName = actor?.user.name ?? "Anggota";
+    const recipients = actor?.role === "HOST" ? [targetUserId] : [before.hostId];
+    await createNotifications(tx, {
+      billId: input.billId,
+      message: `${actorName} ${input.included ? "memilih" : "membatalkan pilihan"} item “${item.name}”.`,
+      recipientIds: recipients,
+      excludeUserId: actorId,
+    });
   });
 }

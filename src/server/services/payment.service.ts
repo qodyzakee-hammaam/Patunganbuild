@@ -5,6 +5,7 @@ import { prisma } from "../../lib/prisma";
 import { conflict, forbidden, notFound } from "../errors";
 import { requireHost, requireMember } from "../policies/bill.policy";
 import { loadBillOrThrow, lockBillRow, toSplitSnapshot } from "./bill.mapper";
+import { createNotifications } from "./notification.service";
 
 /** Peserta menandai pembayarannya sudah dikirim: BELUM → MENUNGGU. */
 export async function claimPayment(billId: string, userId: string): Promise<{ status: PaymentStatus }> {
@@ -32,6 +33,13 @@ export async function claimPayment(billId: string, userId: string): Promise<{ st
       where: { billId_userId: { billId, userId } },
       data: { status: "MENUNGGU" },
       select: { status: true },
+    });
+    await createNotifications(tx, {
+      billId,
+      message: `${current.user.name} menandai pembayarannya sudah dikirim.`,
+      destination: "SETTLE",
+      recipientIds: [bill.hostId],
+      excludeUserId: userId,
     });
     return updated;
   });
@@ -66,6 +74,14 @@ export async function confirmPayment(
       data: { status: "LUNAS" },
       select: { status: true },
     });
+    const actorName = bill.members.find((entry) => entry.userId === actorId)?.user.name ?? "Host";
+    await createNotifications(tx, {
+      billId,
+      message: `${actorName} mengonfirmasi pembayaran ${target.user.name}.`,
+      destination: "SETTLE",
+      recipientIds: [targetUserId],
+      excludeUserId: actorId,
+    });
     return updated;
   });
 }
@@ -89,6 +105,14 @@ export async function resetPayment(
       where: { billId_userId: { billId, userId: targetUserId } },
       data: { status: "BELUM" },
       select: { status: true },
+    });
+    const actorName = bill.members.find((entry) => entry.userId === actorId)?.user.name ?? "Host";
+    await createNotifications(tx, {
+      billId,
+      message: `${actorName} mengatur ulang status pembayaran ${target.user.name}.`,
+      destination: "SETTLE",
+      recipientIds: [targetUserId],
+      excludeUserId: actorId,
     });
     return updated;
   });
