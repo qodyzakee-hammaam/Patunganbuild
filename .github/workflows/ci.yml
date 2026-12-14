@@ -25,6 +25,9 @@ jobs:
       - name: Lint
         run: npm run lint
 
+      - name: Generate Next.js route types
+        run: npx --no-install next typegen
+
       - name: Typecheck
         run: npm run typecheck
 
@@ -32,4 +35,7 @@ jobs:
         run: npm run test:unit
 
       - name: Build
+        env:
+          # Prisma validates the URL during build; CI does not connect to a database.
+          DATABASE_URL: postgresql://127.0.0.1:1/patungan_ci
         run: npm run build

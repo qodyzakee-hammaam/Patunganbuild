@@ -2,9 +2,36 @@ import "server-only";
 import { limits } from "../../domain/bill";
 import { Prisma } from "../../generated/prisma/client";
 import { prisma } from "../../lib/prisma";
+import type { InvitationPreviewDto } from "../../types/bill";
 import { conflict, notFound } from "../errors";
 import { requireHost } from "../policies/bill.policy";
-import { loadBillOrThrow, lockBillRow, resetChangedPaymentStatuses } from "./bill.mapper";
+import { formatIsoDate, loadBillOrThrow, lockBillRow, resetChangedPaymentStatuses } from "./bill.mapper";
+
+/** Ringkasan minimal undangan sebelum bergabung (tanpa membocorkan item atau email anggota). */
+export async function getInvitationPreview(code: string, userId: string): Promise<InvitationPreviewDto | null> {
+  const bill = await prisma.bill.findUnique({
+    where: { inviteCode: code },
+    select: {
+      id: true,
+      title: true,
+      billDate: true,
+      locked: true,
+      host: { select: { name: true } },
+      members: { select: { userId: true } },
+    },
+  });
+  if (!bill) return null;
+
+  return {
+    billId: bill.id,
+    title: bill.title,
+    date: formatIsoDate(bill.billDate),
+    hostName: bill.host.name,
+    memberCount: bill.members.length,
+    locked: bill.locked,
+    alreadyMember: bill.members.some((member) => member.userId === userId),
+  };
+}
 
 export async function joinBillByCode(
   userId: string,

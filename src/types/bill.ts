@@ -65,6 +65,16 @@ export type BillDetailDto = {
   transfers: Transfer[];
 };
 
+export type InvitationPreviewDto = {
+  billId: string;
+  title: string;
+  date: string;
+  hostName: string;
+  memberCount: number;
+  locked: boolean;
+  alreadyMember: boolean;
+};
+
 export type ActionFailure = {
   ok: false;
   code: AppErrorCode | "INTERNAL";

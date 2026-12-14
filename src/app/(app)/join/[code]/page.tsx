@@ -1,7 +1,10 @@
+import Link from "next/link";
+import { notFound, redirect } from "next/navigation";
 import { Suspense } from "react";
-import { notFound } from "next/navigation";
-import { Invitation } from "../../../../components/bills/workspace";
-import { normalizeInviteCode } from "../../../../lib/auth/navigation";
+import { InvitationClient } from "../../../../components/bills/join-client";
+import { EmptyState } from "../../../../components/bills/ui-feedback";
+import { inviteQuery, normalizeInviteCode } from "../../../../lib/auth/navigation";
+import { getMyInvitationPreview, getViewerProfile } from "../../../../server/queries/bills";
 
 export const metadata = { title: "Undangan tagihan" };
 
@@ -9,9 +12,27 @@ async function Invite({ params }: PageProps<"/join/[code]">) {
   const { code } = await params;
   const normalized = normalizeInviteCode(code);
   if (!normalized) notFound();
-  return <Invitation code={normalized} />;
+
+  const profile = await getViewerProfile();
+  if (!profile) redirect(`/login${inviteQuery(normalized)}`);
+
+  const preview = await getMyInvitationPreview(normalized);
+  if (!preview) {
+    return (
+      <EmptyState title="Undangan tidak ditemukan">
+        <p>Periksa kembali kode undangan dari Host lalu coba lagi.</p>
+        <Link className="button button-outline" href="/join">Masukkan kode lain</Link>
+      </EmptyState>
+    );
+  }
+
+  return <InvitationClient preview={preview} userName={profile.name} code={normalized} />;
 }
 
 export default function InvitationPage(props: PageProps<"/join/[code]">) {
-  return <Suspense fallback={<p role="status">Memuat undangan…</p>}><Invite {...props} /></Suspense>;
+  return (
+    <Suspense fallback={<p className="subtle" role="status">Memuat undangan…</p>}>
+      <Invite {...props} />
+    </Suspense>
+  );
 }

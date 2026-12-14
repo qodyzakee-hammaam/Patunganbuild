@@ -18,7 +18,7 @@ export default function Home() {
           <nav aria-label="Navigasi utama"><a href="#cara-kerja">Cara kerja</a><a href="#peran">Host &amp; Peserta</a></nav>
           <div className="nav-actions">
             <Link className="text-link" href="/login">Masuk</Link>
-            <Link className="button button-outline" href="/bills">Coba demo <Icon name="diagonal" size={16} /></Link>
+            <Link className="button button-outline" href="/bills">Tagihan saya <Icon name="diagonal" size={16} /></Link>
           </div>
         </div>
       </header>
@@ -80,7 +80,7 @@ export default function Home() {
         <section className="container closing-section" aria-labelledby="closing-title">
           <div className="closing-panel">
             <h2 id="closing-title">Siap bagi tagihan meja ini?</h2>
-            <Link className="button button-light" href="/bills">Coba demo <Icon name="arrow" /></Link>
+            <Link className="button button-light" href="/bills/new">Buat tagihan <Icon name="arrow" /></Link>
           </div>
         </section>
       </main>

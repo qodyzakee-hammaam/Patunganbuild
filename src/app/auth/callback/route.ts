@@ -1,8 +1,9 @@
 import { cookies } from "next/headers";
 import type { NextRequest } from "next/server";
-import { inviteQuery } from "../../../lib/auth/navigation";
+import { afterSignIn } from "../../../lib/auth/navigation";
 import { authErrorUrl, authRedirect, googleFlowCookie, readGoogleFlow, requestOrigin, shouldSetSecureCookies } from "../../../lib/auth/oauth";
 import { createAuthClient } from "../../../lib/supabase/server";
+import { syncAuthenticatedProfile } from "../../../server/queries/bills";
 
 export async function GET(request: NextRequest) {
   const code = request.nextUrl.searchParams.get("code");
@@ -17,8 +18,16 @@ export async function GET(request: NextRequest) {
     try {
       const supabase = await createAuthClient({ write: true, secure });
       if (!supabase) return authRedirect(authErrorUrl(origin, flow, "unavailable"));
-      const { error } = await supabase.auth.exchangeCodeForSession(code);
-      if (!error) return authRedirect(new URL(`/auth/continue${inviteQuery(flow.invite)}`, origin));
+      const { data, error } = await supabase.auth.exchangeCodeForSession(code);
+      if (!error && data.user) {
+        const metaName = data.user.user_metadata?.full_name ?? data.user.user_metadata?.name;
+        await syncAuthenticatedProfile({
+          id: data.user.id,
+          email: data.user.email,
+          name: typeof metaName === "string" ? metaName : null,
+        });
+        return authRedirect(new URL(afterSignIn(flow.invite), origin));
+      }
     } catch {
       return authRedirect(authErrorUrl(origin, flow, "failed"));
     }

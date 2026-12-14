@@ -1,7 +1,7 @@
-import { DemoAuth } from "../../../components/bills/workspace";
+import { AuthScreen } from "../../../components/bills/auth-form";
 
-export const metadata = { title: "Masuk demo" };
+export const metadata = { title: "Masuk" };
 
 export default function LoginPage() {
-  return <DemoAuth />;
+  return <AuthScreen />;
 }

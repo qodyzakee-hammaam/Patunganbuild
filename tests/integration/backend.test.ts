@@ -9,7 +9,8 @@ const { createBill, deleteBill, getBillDetail, listBillsForUser, setBillLock } =
   "../../src/server/services/bill.service"
 );
 const { createItem, deleteItem, setItemEater, updateItem } = await import("../../src/server/services/item.service");
-const { joinBillByCode, removeMember } = await import("../../src/server/services/member.service");
+const { getInvitationPreview, joinBillByCode, removeMember } = await import("../../src/server/services/member.service");
+const { ensureProfile } = await import("../../src/server/services/profile.service");
 const { claimPayment, confirmPayment, resetPayment } = await import("../../src/server/services/payment.service");
 
 async function expectAppError(promise: Promise<unknown>, code: string) {
@@ -234,5 +235,39 @@ describe("backend services and policies", () => {
     await expectAppError(setBillLock(billId, host.id, true), "CONFLICT");
     await createItem(host.id, { billId, name: "Kerupuk", price: 5_000, qty: 1, eaterIds: [] });
     await expectAppError(setBillLock(billId, host.id, true), "CONFLICT");
+  });
+
+  it("returns minimal invitation preview without leaking items and ensures profile idempotently", async () => {
+    const host = await createAuthUser(prisma, "Raka");
+    const guest = await createAuthUser(prisma, "Nadia");
+
+    const ensured = await ensureProfile({ id: host.id, email: host.email, name: "Nama Baru" });
+    expect(ensured.name).toBe("Raka");
+
+    const { id: billId, inviteCode } = await createBill(host.id, {
+      title: "Makan malam",
+      date: "2026-12-15",
+      taxPercent: 10,
+      servicePercent: 5,
+    });
+
+    const beforeJoin = await getInvitationPreview(inviteCode, guest.id);
+    expect(beforeJoin).toEqual({
+      billId,
+      title: "Makan malam",
+      date: "2026-12-15",
+      hostName: "Raka",
+      memberCount: 1,
+      locked: false,
+      alreadyMember: false,
+    });
+
+    await joinBillByCode(guest.id, inviteCode);
+    const afterJoin = await getInvitationPreview(inviteCode, guest.id);
+    expect(afterJoin?.alreadyMember).toBe(true);
+    expect(afterJoin?.memberCount).toBe(2);
+
+    const unknown = await getInvitationPreview("ZZZZZZ", guest.id);
+    expect(unknown).toBeNull();
   });
 });
