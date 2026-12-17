@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useId, useRef, useState } from "react";
-import { createBrowserSupabaseClient } from "../../lib/supabase/client";
+import { useRealtimeSync } from "../../lib/supabase/realtime";
 import { markNotificationsReadAction } from "../../server/actions/notifications";
 import type { NotificationDto } from "../../types/bill";
 import { Icon } from "../ui/icon";
@@ -47,35 +47,11 @@ export function NotificationCenter({
     return () => window.clearTimeout(timer);
   }, [toastId]);
 
-  // Langganan Supabase Realtime agar notifikasi dari anggota lain langsung muncul tanpa muat ulang manual.
-  useEffect(() => {
-    let cleanup: (() => void) | undefined;
-    try {
-      const supabase = createBrowserSupabaseClient();
-      const channel = supabase
-        .channel(`notifications:${userId}`)
-        .on(
-          "postgres_changes",
-          {
-            event: "INSERT",
-            schema: "public",
-            table: "notifications",
-            filter: `recipient_id=eq.${userId}`,
-          },
-          () => {
-            router.refresh();
-          },
-        )
-        .subscribe();
-
-      cleanup = () => {
-        void supabase.removeChannel(channel);
-      };
-    } catch {
-      // Realtime opsional jika variabel browser belum dikonfigurasi.
-    }
-    return () => cleanup?.();
-  }, [userId, router]);
+  useRealtimeSync({
+    channelName: `notifications:${userId}`,
+    tables: [{ table: "notifications", event: "*", filter: `recipient_id=eq.${userId}` }],
+    onChange: () => router.refresh(),
+  });
 
   const unreadIds = viewEntries.filter((entry) => !entry.read).map((entry) => entry.id);
 

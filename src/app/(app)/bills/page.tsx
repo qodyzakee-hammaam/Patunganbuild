@@ -1,6 +1,7 @@
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { Suspense } from "react";
+import { BillsLiveSync } from "../../../components/bills/bills-live-sync";
 import { Icon } from "../../../components/ui/icon";
 import { billDate, paymentLabels, rupiah } from "../../../domain/bill";
 import { getMyBills, getViewerProfile } from "../../../server/queries/bills";
@@ -15,6 +16,7 @@ async function BillsContent() {
 
   return (
     <>
+      <BillsLiveSync userId={profile.id} />
       <div className="page-heading page-heading-actions">
         <div>
           <h1>Tagihan saya</h1>

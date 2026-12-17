@@ -4,7 +4,8 @@ import Image from "next/image";
 import Link from "next/link";
 import { useRouter, useSearchParams } from "next/navigation";
 import { Suspense, useRef, useState, type FormEvent } from "react";
-import { inviteQuery, normalizeInviteCode } from "../../lib/auth/navigation";
+import { afterSignIn, inviteQuery, normalizeInviteCode } from "../../lib/auth/navigation";
+import { notifyAuthChanged, useAuthTabSync } from "../../lib/supabase/realtime";
 import { loginWithEmailAction, registerWithEmailAction } from "../../server/actions/auth";
 import { Icon } from "../ui/icon";
 import { Alert } from "./ui-feedback";
@@ -36,6 +37,13 @@ function AuthFormInner({ register }: { register: boolean }) {
 
   const isBusy = pending || googlePending;
 
+  useAuthTabSync((event) => {
+    if (event === "login") {
+      router.replace(afterSignIn(invite));
+      router.refresh();
+    }
+  });
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy.current || googlePending) return;
@@ -61,6 +69,7 @@ function AuthFormInner({ register }: { register: boolean }) {
           setNotice(result.data.message ?? "Periksa email kamu untuk konfirmasi akun.");
           return;
         }
+        notifyAuthChanged("login");
         router.replace(result.data.redirectTo ?? "/bills");
         router.refresh();
       } else {
@@ -73,6 +82,7 @@ function AuthFormInner({ register }: { register: boolean }) {
           setError(result.message);
           return;
         }
+        notifyAuthChanged("login");
         router.replace(result.data.redirectTo);
         router.refresh();
       }

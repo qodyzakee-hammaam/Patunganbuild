@@ -198,6 +198,42 @@
 .member-picker { display: flex; flex-wrap: wrap; gap: 8px; }
 .member-picker legend { margin-bottom: 5px; }
 .check-label { display: flex; min-height: 44px; gap: 6px; align-items: center; padding: 4px 8px; border: 1px solid var(--control); border-radius: 9px; overflow-wrap: anywhere; cursor: pointer; }
+.item-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  margin-top: 6px;
+  padding: 11px 12px;
+  border: 1px solid #e2be84;
+  border-radius: 11px;
+  background: #fdf4e3;
+  color: #6b3b09;
+  font-size: 13px;
+  line-height: 1.5;
+}
+.item-warning > svg {
+  margin-top: 1px;
+  color: #9a5108;
+}
+.item-warning-body {
+  display: grid;
+  gap: 4px;
+  min-width: 0;
+}
+.item-warning-body strong {
+  color: #542d05;
+  font-weight: 760;
+}
+.item-warning-summary {
+  padding-top: 6px;
+  margin-top: 2px;
+  border-top: 1px dashed #dfbe89;
+  font-variant-numeric: tabular-nums;
+}
+.item-warning-note {
+  color: var(--accent-dark);
+  font-weight: 650;
+}
 
 @media (max-width: 930px) { .bill-cards { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
 @media (max-width: 760px) {

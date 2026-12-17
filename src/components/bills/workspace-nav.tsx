@@ -2,6 +2,8 @@
 
 import Link from "next/link";
 import { useRouter } from "next/navigation";
+import { useEffect } from "react";
+import { notifyAuthChanged, useAuthTabSync } from "../../lib/supabase/realtime";
 import { logoutAction } from "../../server/actions/auth";
 import type { NotificationDto } from "../../types/bill";
 import { NotificationCenter } from "./notification-center";
@@ -19,9 +21,32 @@ export function WorkspaceNavClient({
   const router = useRouter();
   const action = useServerAction();
 
+  useEffect(() => {
+    if (!userId) return;
+    try {
+      const key = "patungan:active-uid";
+      if (window.sessionStorage.getItem(key) !== userId) {
+        window.sessionStorage.setItem(key, userId);
+        notifyAuthChanged("login");
+      }
+    } catch {
+      // Abaikan jika sessionStorage dibatasi.
+    }
+  }, [userId]);
+
+  useAuthTabSync((event) => {
+    if (event === "logout") {
+      try { window.sessionStorage.removeItem("patungan:active-uid"); } catch { /* ignore */ }
+      router.replace("/login");
+    }
+    router.refresh();
+  });
+
   async function handleLogout() {
     const result = await action.run(() => logoutAction());
     if (result) {
+      try { window.sessionStorage.removeItem("patungan:active-uid"); } catch { /* ignore */ }
+      notifyAuthChanged("logout");
       router.push("/login");
       router.refresh();
     }

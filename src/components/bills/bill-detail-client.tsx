@@ -4,7 +4,9 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { billDate, limits, paymentLabels, rupiah, type PaymentStatus } from "../../domain/bill";
+import { allocate } from "../../domain/money";
 import { invitePath } from "../../lib/auth/navigation";
+import { useRealtimeSync } from "../../lib/supabase/realtime";
 import { setBillLockAction } from "../../server/actions/bills";
 import { chooseItemAction, createItemAction, deleteItemAction, updateItemAction } from "../../server/actions/items";
 import { claimPaymentAction, confirmPaymentAction } from "../../server/actions/payments";
@@ -43,6 +45,31 @@ function ItemEditor({ bill, dialog, close }: { bill: BillDetailDto; dialog: Dial
   const action = useServerAction();
   const item = dialog.kind === "add" ? undefined : dialog.item;
 
+  const [priceText, setPriceText] = useState(item ? String(item.price) : "");
+  const [qtyText, setQtyText] = useState(String(item?.qty ?? 1));
+  const [selectedEaters, setSelectedEaters] = useState<string[]>(item?.eaterIds ?? []);
+
+  const parsedPrice = Number(priceText);
+  const parsedQty = Number(qtyText);
+  const validPrice = Number.isInteger(parsedPrice) && parsedPrice >= 1 && parsedPrice <= limits.price;
+  const validQty = Number.isInteger(parsedQty) && parsedQty >= 1 && parsedQty <= limits.qty;
+  const lineTotal = validPrice && validQty ? parsedPrice * parsedQty : 0;
+  const validMemberIds = new Set(bill.members.map((member) => member.id));
+  const activeEaters = selectedEaters.filter((id) => validMemberIds.has(id));
+  const eaterCount = activeEaters.length;
+  const shares = lineTotal > 0 && eaterCount > 0 ? allocate(lineTotal, Array(eaterCount).fill(1)) : [];
+  const minShare = shares.length ? Math.min(...shares) : 0;
+  const maxShare = shares.length ? Math.max(...shares) : 0;
+  const singleEaterName = eaterCount === 1
+    ? bill.members.find((member) => member.id === activeEaters[0])?.name
+    : undefined;
+
+  function toggleEater(memberId: string, checked: boolean) {
+    setSelectedEaters((prev) =>
+      checked ? [...new Set([...prev, memberId])] : prev.filter((id) => id !== memberId),
+    );
+  }
+
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const form = event.currentTarget;
@@ -57,7 +84,7 @@ function ItemEditor({ bill, dialog, close }: { bill: BillDetailDto; dialog: Dial
         name: String(fields.get("name") ?? ""),
         price: Number(fields.get("price")),
         qty: Number(fields.get("qty")),
-        eaterIds: fields.getAll("eater").map(String),
+        eaterIds: activeEaters,
       };
       if (dialog.kind === "edit") {
         return updateItemAction({ ...payload, itemId: dialog.item.id });
@@ -93,7 +120,8 @@ function ItemEditor({ bill, dialog, close }: { bill: BillDetailDto; dialog: Dial
                   min="1"
                   max={limits.price}
                   step="1"
-                  defaultValue={item?.price}
+                  value={priceText}
+                  onChange={(event) => setPriceText(event.target.value)}
                   required
                 />
               </div>
@@ -107,20 +135,68 @@ function ItemEditor({ bill, dialog, close }: { bill: BillDetailDto; dialog: Dial
                   min="1"
                   max={limits.qty}
                   step="1"
-                  defaultValue={item?.qty ?? 1}
+                  value={qtyText}
+                  onChange={(event) => setQtyText(event.target.value)}
                   required
                 />
               </div>
             </div>
             <fieldset className="member-picker">
-              <legend>Siapa yang ikut makan?</legend>
+              <legend>Siapa yang ikut makan? ({bill.members.length} anggota)</legend>
               {bill.members.map((member) => (
                 <label className="check-label" key={member.id}>
-                  <input name="eater" type="checkbox" value={member.id} defaultChecked={item?.eaterIds.includes(member.id)} />
+                  <input
+                    name="eater"
+                    type="checkbox"
+                    value={member.id}
+                    checked={activeEaters.includes(member.id)}
+                    onChange={(event) => toggleEater(member.id, event.target.checked)}
+                  />
                   {member.name}
                 </label>
               ))}
             </fieldset>
+            <div className="item-warning" role="note" aria-live="polite">
+              <Icon name="alert" size={18} />
+              <div className="item-warning-body">
+                <strong>Perhatian pengisian item</strong>
+                <span>
+                  Pastikan <strong>harga satuan</strong>, <strong>jumlah</strong>, dan <strong>teman yang ikut makan</strong> sesuai. Total item (harga satuan × jumlah) akan dibagi rata ke seluruh teman yang dipilih.
+                </span>
+                {lineTotal > 0 && (
+                  <div className="item-warning-summary">
+                    <span>
+                      Total: <strong>{parsedQty} × {rupiah(parsedPrice)} = {rupiah(lineTotal)}</strong>
+                    </span>
+                    {eaterCount > 0 ? (
+                      <>
+                        {" · "}
+                        <span>
+                          Dibagi ke <strong>{eaterCount} orang</strong>:{" "}
+                          <strong>
+                            {minShare === maxShare ? `${rupiah(maxShare)}/orang` : `${rupiah(minShare)}–${rupiah(maxShare)}/orang`}
+                          </strong>
+                        </span>
+                      </>
+                    ) : (
+                      <p className="item-warning-note">
+                        Belum ada teman yang dipilih — item ini belum masuk ke bagian siapa pun sampai ada yang mencentangnya.
+                      </p>
+                    )}
+                    {parsedQty > 1 && eaterCount === 1 && (
+                      <p className="item-warning-note">
+                        {parsedQty} porsi ({rupiah(lineTotal)}) akan ditanggung sepenuhnya oleh {singleEaterName ?? "1 orang"}.
+                      </p>
+                    )}
+                    {parsedQty > 1 && eaterCount > 1 && parsedQty !== eaterCount && (
+                      <p className="item-warning-note">
+                        Jumlah porsi ({parsedQty}) berbeda dengan jumlah teman yang dipilih ({eaterCount} orang) — total {rupiah(lineTotal)} tetap dibagi rata ke {eaterCount} orang.
+                      </p>
+                    )}
+                  </div>
+                )}
+              </div>
+            </div>
           </>
         )}
         <Alert message={action.error} />
@@ -382,6 +458,20 @@ export function BillDetailClient({
 }) {
   const router = useRouter();
   const action = useServerAction();
+
+  // Sinkronisasi realtime untuk semua perubahan pada tagihan ini (peserta baru, item CRUD, pilihan, kunci, dan pelunasan).
+  useRealtimeSync({
+    channelName: `bill:${bill.id}`,
+    broadcastChannel: `bill:${bill.id}`,
+    tables: [
+      { table: "bills", event: "*", filter: `id=eq.${bill.id}` },
+      { table: "bill_members", event: "*", filter: `bill_id=eq.${bill.id}` },
+      { table: "items", event: "*", filter: `bill_id=eq.${bill.id}` },
+      { table: "item_eaters", event: "*" },
+    ],
+    onChange: () => router.refresh(),
+  });
+
   const mine = bill.members.find((share) => share.id === viewerId);
   if (!mine) return null;
 

@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import type { FormEvent } from "react";
 import { billDate } from "../../domain/bill";
 import { invitePath, normalizeInviteCode } from "../../lib/auth/navigation";
+import { broadcastBillUpdated } from "../../lib/supabase/realtime";
 import { joinBillAction } from "../../server/actions/members";
 import type { InvitationPreviewDto } from "../../types/bill";
 import { Icon } from "../ui/icon";
@@ -62,6 +63,9 @@ export function InvitationClient({
   async function handleJoin() {
     const joined = await action.run(() => joinBillAction({ code }));
     if (joined) {
+      if (!joined.alreadyMember) {
+        void broadcastBillUpdated(joined.billId);
+      }
       router.push(`/bills/${joined.billId}`);
       router.refresh();
     }
