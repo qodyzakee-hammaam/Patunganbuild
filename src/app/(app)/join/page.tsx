@@ -8,6 +8,7 @@ export const metadata = { title: "Gabung tagihan" };
 async function JoinContent() {
   const profile = await getViewerProfile();
   if (!profile) redirect("/login");
+  if (!profile.onboarded) redirect("/onboarding");
   return <JoinCodeForm />;
 }
 

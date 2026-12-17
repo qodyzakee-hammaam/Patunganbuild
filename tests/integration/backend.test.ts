@@ -5,13 +5,15 @@ assertLocalTestDatabase();
 
 const { prisma } = await import("../../src/lib/prisma");
 const { AppError } = await import("../../src/server/errors");
-const { createBill, deleteBill, getBillDetail, listBillsForUser, setBillLock } = await import(
+const { createBill, deleteBill, getBillDetail, listBillsForUser, setBillLock, updateBillCharges } = await import(
   "../../src/server/services/bill.service"
 );
 const { createItem, deleteItem, setItemEater, updateItem } = await import("../../src/server/services/item.service");
 const { getInvitationPreview, joinBillByCode, removeMember } = await import("../../src/server/services/member.service");
 const { listNotificationsForUser, markNotificationsRead } = await import("../../src/server/services/notification.service");
-const { ensureProfile } = await import("../../src/server/services/profile.service");
+const { completeOnboarding, ensureProfile, getProfileStats, updateProfile } = await import(
+  "../../src/server/services/profile.service"
+);
 const { claimPayment, confirmPayment, resetPayment } = await import("../../src/server/services/payment.service");
 
 async function expectAppError(promise: Promise<unknown>, code: string) {
@@ -346,5 +348,125 @@ describe("backend services and policies", () => {
     const rightMark = await markNotificationsRead(host.id, [hostAfterClaim[0].id]);
     expect(rightMark.updatedCount).toBe(1);
     expect((await listNotificationsForUser(host.id))[0].read).toBe(true);
+  });
+
+  it("supports name-only onboarding, profile appearance updates, and bill stats", async () => {
+    const user = await createAuthUser(prisma, "Pengguna Google");
+    const initial = await ensureProfile({ id: user.id, email: user.email });
+    expect(initial.onboarded).toBe(false);
+    expect(initial.avatarColor).toBe("terracotta");
+
+    const onboarded = await completeOnboarding(user.id, "Raka Pratama");
+    expect(onboarded.name).toBe("Raka Pratama");
+    expect(onboarded.onboarded).toBe(true);
+
+    const updated = await updateProfile(user.id, { name: "Raka", avatarColor: "forest" });
+    expect(updated.name).toBe("Raka");
+    expect(updated.avatarColor).toBe("forest");
+
+    await createBill(user.id, {
+      title: "Kopi pagi",
+      date: "2026-12-17",
+      taxPercent: 0,
+      servicePercent: 0,
+    });
+    const stats = await getProfileStats(user.id);
+    expect(stats).toEqual({ totalBills: 1, hostedBills: 1, joinedBills: 0 });
+  });
+
+  it("allows Host to update tax/service inside a bill (not Peserta), resets affected payments, and deletes bill", async () => {
+    const host = await createAuthUser(prisma, "Raka");
+    const nadia = await createAuthUser(prisma, "Nadia");
+
+    const { id: billId, inviteCode } = await createBill(host.id, {
+      title: "Makan sore",
+      date: "2026-12-17",
+      taxPercent: 0,
+      servicePercent: 0,
+    });
+    await joinBillByCode(nadia.id, inviteCode);
+    await createItem(host.id, {
+      billId,
+      name: "Mie ayam",
+      price: 20_000,
+      qty: 1,
+      eaterIds: [nadia.id],
+    });
+
+    // Peserta cannot update tax/service
+    await expectAppError(
+      updateBillCharges(nadia.id, { billId, taxPercent: 10, servicePercent: 5 }),
+      "FORBIDDEN",
+    );
+
+    // Lock + claim → cannot update charges while locked
+    await setBillLock(billId, host.id, true);
+    await claimPayment(billId, nadia.id);
+    await expectAppError(
+      updateBillCharges(host.id, { billId, taxPercent: 10, servicePercent: 5 }),
+      "CONFLICT",
+    );
+
+    // Unlock → Host updates tax/service → Nadia's total updates and status resets to BELUM
+    await setBillLock(billId, host.id, false);
+    await updateBillCharges(host.id, { billId, taxPercent: 10, servicePercent: 5 });
+
+    const detail = await getBillDetail(billId, host.id);
+    expect(detail.taxBp).toBe(1000);
+    expect(detail.serviceBp).toBe(500);
+    expect(detail.summary.total).toBe(23_000);
+    expect(detail.members.find((m) => m.id === nadia.id)?.status).toBe("BELUM");
+
+    // Host deletes bill → no longer accessible
+    await deleteBill(billId, host.id);
+    await expectAppError(getBillDetail(billId, host.id), "NOT_FOUND");
+    expect(await listBillsForUser(host.id)).toHaveLength(0);
+  });
+
+  it("supports PER_ITEM charge mode with distinct item tax/service rates", async () => {
+    const host = await createAuthUser(prisma, "Raka");
+    const nadia = await createAuthUser(prisma, "Nadia");
+
+    const { id: billId, inviteCode } = await createBill(host.id, {
+      title: "Food court",
+      date: "2026-12-17",
+      chargeMode: "PER_ITEM",
+      taxPercent: 10, // ignored in PER_ITEM mode
+      servicePercent: 5,
+    });
+    await joinBillByCode(nadia.id, inviteCode);
+
+    await createItem(host.id, {
+      billId,
+      name: "Steak",
+      price: 100_000,
+      qty: 1,
+      taxPercent: 10,
+      servicePercent: 5,
+      eaterIds: [host.id],
+    });
+    await createItem(host.id, {
+      billId,
+      name: "Air mineral",
+      price: 10_000,
+      qty: 1,
+      taxPercent: 0,
+      servicePercent: 0,
+      eaterIds: [nadia.id],
+    });
+
+    const detail = await getBillDetail(billId, host.id);
+    expect(detail.chargeMode).toBe("PER_ITEM");
+    expect(detail.taxBp).toBe(0);
+    expect(detail.serviceBp).toBe(0);
+    expect(detail.summary).toMatchObject({ subtotal: 110_000, tax: 10_000, service: 5_000, total: 125_000 });
+    expect(detail.members.find((m) => m.id === host.id)?.total).toBe(115_000);
+    expect(detail.members.find((m) => m.id === nadia.id)?.total).toBe(10_000);
+
+    // Bill-level charge edit is rejected in PER_ITEM mode
+    await expectAppError(
+      updateBillCharges(host.id, { billId, taxPercent: 10, servicePercent: 0 }),
+      "CONFLICT",
+    );
   });
 });

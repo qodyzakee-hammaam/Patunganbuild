@@ -11,6 +11,7 @@ async function WorkspaceNavServer() {
     <WorkspaceNavClient
       userId={profile?.id ?? null}
       profileName={profile?.name ?? null}
+      avatarColor={profile?.avatarColor}
       notifications={notifications}
     />
   );

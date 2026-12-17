@@ -4,10 +4,11 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect, useRef, useState, useSyncExternalStore, type FormEvent, type ReactNode } from "react";
 import { billDate, limits, paymentLabels, rupiah, type PaymentStatus } from "../../domain/bill";
-import { allocate } from "../../domain/money";
+import { allocate, applyRate } from "../../domain/money";
+import { getAvatarTheme, getInitials } from "../../domain/profile";
 import { invitePath } from "../../lib/auth/navigation";
 import { useRealtimeSync } from "../../lib/supabase/realtime";
-import { setBillLockAction } from "../../server/actions/bills";
+import { deleteBillAction, setBillLockAction, updateBillChargesAction } from "../../server/actions/bills";
 import { chooseItemAction, createItemAction, deleteItemAction, updateItemAction } from "../../server/actions/items";
 import { claimPaymentAction, confirmPaymentAction } from "../../server/actions/payments";
 import type { BillDetailDto, BillItemDto, BillMemberShareDto } from "../../types/bill";
@@ -44,16 +45,27 @@ function ItemEditor({ bill, dialog, close }: { bill: BillDetailDto; dialog: Dial
   const router = useRouter();
   const action = useServerAction();
   const item = dialog.kind === "add" ? undefined : dialog.item;
+  const perItemCharges = bill.chargeMode === "PER_ITEM";
 
   const [priceText, setPriceText] = useState(item ? String(item.price) : "");
   const [qtyText, setQtyText] = useState(String(item?.qty ?? 1));
+  const [taxText, setTaxText] = useState(item ? String(item.taxBp / 100) : "0");
+  const [serviceText, setServiceText] = useState(item ? String(item.serviceBp / 100) : "0");
   const [selectedEaters, setSelectedEaters] = useState<string[]>(item?.eaterIds ?? []);
 
   const parsedPrice = Number(priceText);
   const parsedQty = Number(qtyText);
+  const parsedTax = Number(taxText);
+  const parsedService = Number(serviceText);
   const validPrice = Number.isInteger(parsedPrice) && parsedPrice >= 1 && parsedPrice <= limits.price;
   const validQty = Number.isInteger(parsedQty) && parsedQty >= 1 && parsedQty <= limits.qty;
-  const lineTotal = validPrice && validQty ? parsedPrice * parsedQty : 0;
+  const validTax = Number.isFinite(parsedTax) && parsedTax >= 0 && parsedTax <= limits.percent;
+  const validService = Number.isFinite(parsedService) && parsedService >= 0 && parsedService <= limits.percent;
+  const lineSubtotal = validPrice && validQty ? parsedPrice * parsedQty : 0;
+  const lineTax = perItemCharges && lineSubtotal > 0 && validTax ? applyRate(lineSubtotal, Math.round(parsedTax * 100)) : 0;
+  const lineService = perItemCharges && lineSubtotal > 0 && validService ? applyRate(lineSubtotal, Math.round(parsedService * 100)) : 0;
+  const lineTotal = lineSubtotal + lineTax + lineService;
+
   const validMemberIds = new Set(bill.members.map((member) => member.id));
   const activeEaters = selectedEaters.filter((id) => validMemberIds.has(id));
   const eaterCount = activeEaters.length;
@@ -84,6 +96,8 @@ function ItemEditor({ bill, dialog, close }: { bill: BillDetailDto; dialog: Dial
         name: String(fields.get("name") ?? ""),
         price: Number(fields.get("price")),
         qty: Number(fields.get("qty")),
+        taxPercent: perItemCharges ? Number(taxText || 0) : 0,
+        servicePercent: perItemCharges ? Number(serviceText || 0) : 0,
         eaterIds: activeEaters,
       };
       if (dialog.kind === "edit") {
@@ -141,6 +155,64 @@ function ItemEditor({ bill, dialog, close }: { bill: BillDetailDto; dialog: Dial
                 />
               </div>
             </div>
+            {perItemCharges && (
+              <div className="charge-config-box">
+                <div className="form-columns">
+                  <div>
+                    <label htmlFor="item-tax">Pajak item (%)</label>
+                    <input
+                      id="item-tax"
+                      name="tax"
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      max={limits.percent}
+                      step="0.01"
+                      value={taxText}
+                      onChange={(event) => setTaxText(event.target.value)}
+                    />
+                    <div className="rate-presets" role="group" aria-label="Pilihan cepat pajak item">
+                      {["0", "10", "11"].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          className={`rate-chip${Number(taxText) === Number(preset) ? " rate-chip-active" : ""}`}
+                          onClick={() => setTaxText(preset)}
+                        >
+                          {preset}%
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div>
+                    <label htmlFor="item-service">Layanan item (%)</label>
+                    <input
+                      id="item-service"
+                      name="service"
+                      type="number"
+                      inputMode="decimal"
+                      min="0"
+                      max={limits.percent}
+                      step="0.01"
+                      value={serviceText}
+                      onChange={(event) => setServiceText(event.target.value)}
+                    />
+                    <div className="rate-presets" role="group" aria-label="Pilihan cepat layanan item">
+                      {["0", "5", "10"].map((preset) => (
+                        <button
+                          key={preset}
+                          type="button"
+                          className={`rate-chip${Number(serviceText) === Number(preset) ? " rate-chip-active" : ""}`}
+                          onClick={() => setServiceText(preset)}
+                        >
+                          {preset}%
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              </div>
+            )}
             <fieldset className="member-picker">
               <legend>Siapa yang ikut makan? ({bill.members.length} anggota)</legend>
               {bill.members.map((member) => (
@@ -161,12 +233,20 @@ function ItemEditor({ bill, dialog, close }: { bill: BillDetailDto; dialog: Dial
               <div className="item-warning-body">
                 <strong>Perhatian pengisian item</strong>
                 <span>
-                  Pastikan <strong>harga satuan</strong>, <strong>jumlah</strong>, dan <strong>teman yang ikut makan</strong> sesuai. Total item (harga satuan × jumlah) akan dibagi rata ke seluruh teman yang dipilih.
+                  Pastikan <strong>harga satuan</strong>, <strong>jumlah</strong>, dan <strong>teman yang ikut makan</strong> sesuai.{" "}
+                  {perItemCharges
+                    ? "Total item (harga satuan × jumlah + pajak & layanan item) akan dibagi rata ke seluruh teman yang dipilih."
+                    : "Total item (harga satuan × jumlah) akan dibagi rata ke seluruh teman yang dipilih."}
                 </span>
                 {lineTotal > 0 && (
                   <div className="item-warning-summary">
                     <span>
-                      Total: <strong>{parsedQty} × {rupiah(parsedPrice)} = {rupiah(lineTotal)}</strong>
+                      Total: <strong>{parsedQty} × {rupiah(parsedPrice)}</strong>
+                      {perItemCharges && (lineTax > 0 || lineService > 0) && (
+                        <> + pajak/layanan {rupiah(lineTax + lineService)}</>
+                      )}
+                      {" = "}
+                      <strong>{rupiah(lineTotal)}</strong>
                     </span>
                     {eaterCount > 0 ? (
                       <>
@@ -258,15 +338,209 @@ function InvitationCard({ code }: { code: string }) {
   );
 }
 
-function TotalCard({ bill, mine, isHost }: { bill: BillDetailDto; mine: BillMemberShareDto; isHost: boolean }) {
+function ChargesDialog({ bill, close }: { bill: BillDetailDto; close: () => void }) {
+  const router = useRouter();
+  const action = useServerAction();
+  const [taxText, setTaxText] = useState(String(bill.taxBp / 100));
+  const [serviceText, setServiceText] = useState(String(bill.serviceBp / 100));
+
+  const taxNum = Number(taxText);
+  const serviceNum = Number(serviceText);
+  const validTax = Number.isFinite(taxNum) && taxNum >= 0 && taxNum <= limits.percent;
+  const validService = Number.isFinite(serviceNum) && serviceNum >= 0 && serviceNum <= limits.percent;
+  const previewTax = validTax ? applyRate(bill.summary.subtotal, Math.round(taxNum * 100)) : 0;
+  const previewService = validService ? applyRate(bill.summary.subtotal, Math.round(serviceNum * 100)) : 0;
+  const previewTotal = bill.summary.subtotal + previewTax + previewService;
+
+  async function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const form = event.currentTarget;
+    const result = await action.run(() =>
+      updateBillChargesAction({
+        billId: bill.id,
+        taxPercent: Number(taxText || 0),
+        servicePercent: Number(serviceText || 0),
+      }),
+    );
+    if (result) {
+      form.closest("dialog")?.close();
+      router.refresh();
+    }
+  }
+
+  return (
+    <BillDialog title="Atur pajak & layanan" close={close}>
+      <form className="stack-form" onSubmit={submit}>
+        <p className="subtle">
+          Pajak dan biaya layanan dihitung proporsional sesuai subtotal pesanan tiap anggota.
+        </p>
+        <div className="form-columns">
+          <div>
+            <label htmlFor="edit-bill-tax">Pajak (%)</label>
+            <input
+              id="edit-bill-tax"
+              name="tax"
+              type="number"
+              inputMode="decimal"
+              min="0"
+              max={limits.percent}
+              step="0.01"
+              value={taxText}
+              onChange={(event) => setTaxText(event.target.value)}
+              disabled={action.pending}
+              required
+            />
+          </div>
+          <div>
+            <label htmlFor="edit-bill-service">Layanan (%)</label>
+            <input
+              id="edit-bill-service"
+              name="service"
+              type="number"
+              inputMode="decimal"
+              min="0"
+              max={limits.percent}
+              step="0.01"
+              value={serviceText}
+              onChange={(event) => setServiceText(event.target.value)}
+              disabled={action.pending}
+              required
+            />
+          </div>
+        </div>
+        {bill.summary.subtotal > 0 && validTax && validService && (
+          <div className="inline-empty" role="note">
+            Perkiraan total: <strong>{rupiah(previewTotal)}</strong> (pajak {rupiah(previewTax)}, layanan {rupiah(previewService)})
+          </div>
+        )}
+        <Alert message={action.error} />
+        <div className="dialog-actions">
+          <button type="submit" className="button button-primary" disabled={action.pending}>
+            {action.pending ? "Menyimpan…" : "Simpan"} <Icon name="check" size={17} />
+          </button>
+          <button type="button" className="button button-outline" disabled={action.pending} onClick={close}>
+            Batal
+          </button>
+        </div>
+      </form>
+    </BillDialog>
+  );
+}
+
+function DeleteBillDialog({ bill, close }: { bill: BillDetailDto; close: () => void }) {
+  const router = useRouter();
+  const action = useServerAction();
+
+  async function confirmDelete() {
+    const result = await action.run(() => deleteBillAction({ billId: bill.id }));
+    if (result) {
+      close();
+      router.replace("/bills");
+      router.refresh();
+    }
+  }
+
+  return (
+    <BillDialog title="Hapus tagihan" close={close}>
+      <div className="stack-form">
+        <p className="subtle">
+          Yakin ingin menghapus <strong>{bill.title}</strong>? Seluruh item, pilihan pesanan, dan catatan pembayaran pada tagihan ini akan dihapus permanen.
+        </p>
+        <Alert message={action.error} />
+        <div className="dialog-actions">
+          <button
+            type="button"
+            className="button button-danger"
+            disabled={action.pending}
+            onClick={confirmDelete}
+          >
+            {action.pending ? "Menghapus…" : "Ya, hapus tagihan"} <Icon name="trash" size={17} />
+          </button>
+          <button type="button" className="button button-outline" disabled={action.pending} onClick={close}>
+            Batal
+          </button>
+        </div>
+      </div>
+    </BillDialog>
+  );
+}
+
+function TotalCard({
+  bill,
+  mine,
+  isHost,
+  onEditCharges,
+}: {
+  bill: BillDetailDto;
+  mine: BillMemberShareDto;
+  isHost: boolean;
+  onEditCharges?: () => void;
+}) {
   const amount = isHost ? bill.summary : mine;
+  const perItem = bill.chargeMode === "PER_ITEM";
+  const breakdownItems = isHost
+    ? bill.items.map((item) => ({
+        id: item.id,
+        name: item.name,
+        meta: item.qty > 1 ? `${item.qty}×` : item.eaterIds.length === 0 ? "belum dipilih" : "",
+        amount: item.price * item.qty,
+      }))
+    : bill.items.flatMap((item) => {
+        const eaters = bill.members.filter((member) => item.eaterIds.includes(member.id));
+        const myIndex = eaters.findIndex((member) => member.id === mine.id);
+        if (myIndex === -1) return [];
+        const shares = allocate(item.price * item.qty, eaters.map(() => 1));
+        return [{
+          id: item.id,
+          name: item.name,
+          meta: eaters.length > 1 ? `dibagi ${eaters.length}` : "",
+          amount: shares[myIndex],
+        }];
+      });
+
   return (
     <section className="panel sidebar-card total-card">
-      <h2>{isHost ? "Ringkasan tagihan" : "Bagian saya"}</h2>
+      <div className="total-card-heading">
+        <h2>{isHost ? "Ringkasan tagihan" : "Bagian saya"}</h2>
+        {perItem ? (
+          <span className="badge">Pajak per item</span>
+        ) : (
+          isHost && !bill.locked && onEditCharges && (
+            <button
+              type="button"
+              className="text-link total-edit-link"
+              onClick={onEditCharges}
+            >
+              <Icon name="edit" size={15} /> Atur pajak &amp; layanan
+            </button>
+          )
+        )}
+      </div>
+      {breakdownItems.length > 0 ? (
+        <ul
+          className="my-share-items"
+          role="list"
+          aria-label={isHost ? "Rincian item tagihan" : "Rincian pesanan saya"}
+        >
+          {breakdownItems.map((entry) => (
+            <li key={entry.id}>
+              <span className="my-share-item-name">
+                {entry.name}
+                {entry.meta && <small>{entry.meta}</small>}
+              </span>
+              <strong>{rupiah(entry.amount)}</strong>
+            </li>
+          ))}
+        </ul>
+      ) : (
+        <p className="subtle my-share-empty">
+          {isHost ? "Belum ada item yang dicatat." : "Belum ada item yang dipilih."}
+        </p>
+      )}
       <dl>
         <div><dt>Subtotal</dt><dd>{rupiah(amount.subtotal)}</dd></div>
-        <div><dt>Pajak ({bill.taxBp / 100}%)</dt><dd>{rupiah(amount.tax)}</dd></div>
-        <div><dt>Layanan ({bill.serviceBp / 100}%)</dt><dd>{rupiah(amount.service)}</dd></div>
+        <div><dt>{perItem ? "Pajak (per item)" : `Pajak (${bill.taxBp / 100}%)`}</dt><dd>{rupiah(amount.tax)}</dd></div>
+        <div><dt>{perItem ? "Layanan (per item)" : `Layanan (${bill.serviceBp / 100}%)`}</dt><dd>{rupiah(amount.service)}</dd></div>
         <div className="grand-total"><dt>Total</dt><dd>{rupiah(amount.total)}</dd></div>
       </dl>
       {isHost && bill.summary.unassigned > 0 && (
@@ -328,12 +602,29 @@ function MenuPanel({ bill, viewerId }: { bill: BillDetailDto; viewerId: string }
                 )}
                 <div className="item-name">
                   <strong>{item.name}</strong>
-                  <small>{item.qty} × {rupiah(item.price)}</small>
+                  <small>
+                    {item.qty} × {rupiah(item.price)}
+                    {bill.chargeMode === "PER_ITEM" && (item.taxBp > 0 || item.serviceBp > 0) && (
+                      <span className="item-charge-tag">
+                        {[
+                          item.taxBp > 0 ? `Pajak ${item.taxBp / 100}%` : "",
+                          item.serviceBp > 0 ? `Layanan ${item.serviceBp / 100}%` : "",
+                        ].filter(Boolean).join(" · ")}
+                      </span>
+                    )}
+                  </small>
                   <span className="eater-label">
                     {eaters.length ? eaters.map((person) => person.name).join(", ") : "Belum dipilih"}
                   </span>
                 </div>
-                <strong className="item-amount">{rupiah(item.price * item.qty)}</strong>
+                <strong className="item-amount">
+                  {rupiah(
+                    item.price * item.qty
+                    + (bill.chargeMode === "PER_ITEM"
+                      ? applyRate(item.price * item.qty, item.taxBp) + applyRate(item.price * item.qty, item.serviceBp)
+                      : 0),
+                  )}
+                </strong>
                 {isHost && !bill.locked && (
                   <div className="item-actions">
                     <button
@@ -398,25 +689,37 @@ function SettlementPanel({ bill, mine }: { bill: BillDetailDto; mine: BillMember
       {isHost ? (
         participants.length > 0 ? (
           <ul className="item-list" role="list">
-            {participants.map((share) => (
-              <li className="payment-row" key={share.id}>
-                <div className="item-name">
-                  <strong>{share.name}</strong>
-                  <StatusBadge status={share.status} />
-                </div>
-                <strong>{rupiah(share.total)}</strong>
-                {share.status === "MENUNGGU" && bill.locked && (
-                  <button
-                    className="button button-outline"
-                    type="button"
-                    disabled={action.pending}
-                    onClick={() => handleConfirm(share.id)}
-                  >
-                    Konfirmasi {share.name}
-                  </button>
-                )}
-              </li>
-            ))}
+            {participants.map((share) => {
+              const avatarTheme = getAvatarTheme(share.avatarColor);
+              return (
+                <li className="payment-row" key={share.id}>
+                  <div className="member-row-identity">
+                    <span
+                      className="avatar avatar-sm"
+                      style={{ background: avatarTheme.bg, color: avatarTheme.fg }}
+                      aria-hidden="true"
+                    >
+                      {getInitials(share.name)}
+                    </span>
+                    <div className="item-name">
+                      <strong>{share.name}</strong>
+                      <StatusBadge status={share.status} />
+                    </div>
+                  </div>
+                  <strong>{rupiah(share.total)}</strong>
+                  {share.status === "MENUNGGU" && bill.locked && (
+                    <button
+                      className="button button-outline"
+                      type="button"
+                      disabled={action.pending}
+                      onClick={() => handleConfirm(share.id)}
+                    >
+                      Konfirmasi {share.name}
+                    </button>
+                  )}
+                </li>
+              );
+            })}
           </ul>
         ) : (
           <p className="inline-empty">Belum ada bagian peserta yang perlu dibayar.</p>
@@ -458,6 +761,8 @@ export function BillDetailClient({
 }) {
   const router = useRouter();
   const action = useServerAction();
+  const [chargesOpen, setChargesOpen] = useState(false);
+  const [deleteOpen, setDeleteOpen] = useState(false);
 
   // Sinkronisasi realtime untuk semua perubahan pada tagihan ini (peserta baru, item CRUD, pilihan, kunci, dan pelunasan).
   useRealtimeSync({
@@ -468,6 +773,7 @@ export function BillDetailClient({
       { table: "bill_members", event: "*", filter: `bill_id=eq.${bill.id}` },
       { table: "items", event: "*", filter: `bill_id=eq.${bill.id}` },
       { table: "item_eaters", event: "*" },
+      { table: "profiles", event: "UPDATE" },
     ],
     onChange: () => router.refresh(),
   });
@@ -485,7 +791,6 @@ export function BillDetailClient({
 
   return (
     <>
-      <Link className="text-link breadcrumb" href="/bills"><Icon name="back" size={16} /> Tagihan saya</Link>
       <div className="page-heading page-heading-actions bill-heading">
         <div>
           <div className="bill-meta">
@@ -495,14 +800,24 @@ export function BillDetailClient({
           <h1>{bill.title}</h1>
         </div>
         {isHost && (
-          <button
-            className="button button-outline"
-            type="button"
-            disabled={action.pending}
-            onClick={handleToggleLock}
-          >
-            <Icon name="lock" size={18} /> {bill.locked ? "Buka pilihan" : "Kunci pilihan"}
-          </button>
+          <div className="bill-heading-actions">
+            <button
+              className="button button-outline"
+              type="button"
+              disabled={action.pending}
+              onClick={handleToggleLock}
+            >
+              <Icon name="lock" size={18} /> {bill.locked ? "Buka pilihan" : "Kunci pilihan"}
+            </button>
+            <button
+              className="button button-danger-outline"
+              type="button"
+              disabled={action.pending}
+              onClick={() => setDeleteOpen(true)}
+            >
+              <Icon name="trash" size={17} /> Hapus tagihan
+            </button>
+          </div>
         )}
       </div>
       <Alert message={action.error} />
@@ -523,24 +838,43 @@ export function BillDetailClient({
             <section className="panel detail-panel">
               <h2>Pembagian per anggota</h2>
               <ul className="item-list" role="list">
-                {bill.members.map((share) => (
-                  <li className="payment-row" key={share.id}>
-                    <div className="item-name">
-                      <strong>{share.name}</strong>
-                      <small>{share.role === "HOST" ? "Host" : "Peserta"}</small>
-                    </div>
-                    <strong>{rupiah(share.total)}</strong>
-                  </li>
-                ))}
+                {bill.members.map((share) => {
+                  const avatarTheme = getAvatarTheme(share.avatarColor);
+                  return (
+                    <li className="payment-row" key={share.id}>
+                      <div className="member-row-identity">
+                        <span
+                          className="avatar avatar-sm"
+                          style={{ background: avatarTheme.bg, color: avatarTheme.fg }}
+                          aria-hidden="true"
+                        >
+                          {getInitials(share.name)}
+                        </span>
+                        <div className="item-name">
+                          <strong>{share.name}</strong>
+                          <small>{share.role === "HOST" ? "Host" : "Peserta"}</small>
+                        </div>
+                      </div>
+                      <strong>{rupiah(share.total)}</strong>
+                    </li>
+                  );
+                })}
               </ul>
             </section>
           )}
         </div>
         <aside className="bill-sidebar" aria-label="Ringkasan dan undangan">
-          <TotalCard bill={bill} mine={mine} isHost={isHost} />
+          <TotalCard
+            bill={bill}
+            mine={mine}
+            isHost={isHost}
+            onEditCharges={() => setChargesOpen(true)}
+          />
           {isHost && !settling && <InvitationCard code={bill.inviteCode} />}
         </aside>
       </div>
+      {chargesOpen && <ChargesDialog bill={bill} close={() => setChargesOpen(false)} />}
+      {deleteOpen && <DeleteBillDialog bill={bill} close={() => setDeleteOpen(false)} />}
     </>
   );
 }

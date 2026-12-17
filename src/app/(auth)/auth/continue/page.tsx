@@ -10,6 +10,9 @@ async function Complete({ searchParams }: PageProps<"/auth/continue">) {
     const query = inviteQuery(invite);
     redirect(`/login${query}${query ? "&" : "?"}google=failed`);
   }
+  if (!profile.onboarded) {
+    redirect(`/onboarding${inviteQuery(invite)}`);
+  }
   redirect(afterSignIn(invite));
   return null;
 }

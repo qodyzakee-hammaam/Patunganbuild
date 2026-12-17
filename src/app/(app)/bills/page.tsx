@@ -11,6 +11,7 @@ export const metadata = { title: "Tagihan saya" };
 async function BillsContent() {
   const profile = await getViewerProfile();
   if (!profile) redirect("/login");
+  if (!profile.onboarded) redirect("/onboarding");
 
   const bills = await getMyBills();
 

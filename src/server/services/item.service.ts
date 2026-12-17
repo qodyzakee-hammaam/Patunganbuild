@@ -19,7 +19,17 @@ function assertValidEaters(memberIds: Set<string>, eaterIds: string[]) {
   }
 }
 
-export async function createItem(userId: string, input: CreateItemInput): Promise<{ id: string }> {
+type CreateItemServiceInput = Omit<CreateItemInput, "taxPercent" | "servicePercent"> & {
+  taxPercent?: number;
+  servicePercent?: number;
+};
+
+type UpdateItemServiceInput = Omit<UpdateItemInput, "taxPercent" | "servicePercent"> & {
+  taxPercent?: number;
+  servicePercent?: number;
+};
+
+export async function createItem(userId: string, input: CreateItemServiceInput): Promise<{ id: string }> {
   return prisma.$transaction(async (tx) => {
     await requireHost(input.billId, userId, tx);
     await lockBillRow(tx, input.billId);
@@ -33,12 +43,17 @@ export async function createItem(userId: string, input: CreateItemInput): Promis
     const memberIds = new Set(before.members.map((member) => member.userId));
     assertValidEaters(memberIds, input.eaterIds);
 
+    const taxPercent = before.chargeMode === "PER_ITEM" ? (input.taxPercent ?? 0).toFixed(2) : "0.00";
+    const servicePercent = before.chargeMode === "PER_ITEM" ? (input.servicePercent ?? 0).toFixed(2) : "0.00";
+
     const created = await tx.item.create({
       data: {
         billId: input.billId,
         name: input.name,
         price: input.price,
         qty: input.qty,
+        taxPercent,
+        servicePercent,
         eaters: input.eaterIds.length
           ? { createMany: { data: input.eaterIds.map((eaterId) => ({ userId: eaterId })) } }
           : undefined,
@@ -58,7 +73,7 @@ export async function createItem(userId: string, input: CreateItemInput): Promis
   });
 }
 
-export async function updateItem(userId: string, input: UpdateItemInput): Promise<{ id: string }> {
+export async function updateItem(userId: string, input: UpdateItemServiceInput): Promise<{ id: string }> {
   return prisma.$transaction(async (tx) => {
     await requireHost(input.billId, userId, tx);
     await lockBillRow(tx, input.billId);
@@ -71,12 +86,17 @@ export async function updateItem(userId: string, input: UpdateItemInput): Promis
     const memberIds = new Set(before.members.map((member) => member.userId));
     assertValidEaters(memberIds, input.eaterIds);
 
+    const taxPercent = before.chargeMode === "PER_ITEM" ? (input.taxPercent ?? 0).toFixed(2) : "0.00";
+    const servicePercent = before.chargeMode === "PER_ITEM" ? (input.servicePercent ?? 0).toFixed(2) : "0.00";
+
     await tx.item.update({
       where: { id: input.itemId },
       data: {
         name: input.name,
         price: input.price,
         qty: input.qty,
+        taxPercent,
+        servicePercent,
         eaters: {
           deleteMany: {},
           ...(input.eaterIds.length

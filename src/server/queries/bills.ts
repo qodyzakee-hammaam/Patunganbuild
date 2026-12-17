@@ -6,7 +6,7 @@ import { AppError, notFound } from "../errors";
 import { getBillDetail, listBillsForUser } from "../services/bill.service";
 import { getInvitationPreview } from "../services/member.service";
 import { listNotificationsForUser } from "../services/notification.service";
-import { ensureProfile, type UserProfileDto } from "../services/profile.service";
+import { ensureProfile, getProfileStats, type ProfileStatsDto, type UserProfileDto } from "../services/profile.service";
 
 /** Data Access Layer untuk Server Components agar app tidak mengimpor services/prisma langsung. */
 
@@ -57,4 +57,11 @@ export async function getMyInvitationPreview(code: string): Promise<InvitationPr
 export async function getMyNotifications(): Promise<NotificationDto[]> {
   const user = await requireUser();
   return listNotificationsForUser(user.id);
+}
+
+export async function getMyProfileWithStats(): Promise<{ profile: UserProfileDto; stats: ProfileStatsDto } | null> {
+  const profile = await getViewerProfile();
+  if (!profile) return null;
+  const stats = await getProfileStats(profile.id);
+  return { profile, stats };
 }

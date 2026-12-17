@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { limits } from "../domain/bill";
+import { percentSchema } from "./bill";
 import { idSchema } from "./common";
 
 const itemFields = z.object({
@@ -13,6 +14,8 @@ const itemFields = z.object({
     .min(1, "Jumlah minimal 1.")
     .max(limits.qty, `Jumlah maksimal ${limits.qty}.`)
     .default(1),
+  taxPercent: percentSchema.default(0),
+  servicePercent: percentSchema.default(0),
   eaterIds: z.array(idSchema).max(limits.members, "Terlalu banyak anggota.")
     .default([])
     .transform((ids) => [...new Set(ids)]),

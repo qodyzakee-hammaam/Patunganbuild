@@ -1,12 +1,16 @@
 import type { PaymentStatus } from "../domain/bill";
+import type { AvatarColor } from "../domain/profile";
 import type { Transfer } from "../domain/settle";
+import type { ChargeMode } from "../domain/split";
 import type { AppErrorCode } from "../server/errors";
 
+export type { ChargeMode };
 export type BillRole = "HOST" | "PESERTA";
 
 export type BillMemberDto = {
   id: string;
   name: string;
+  avatarColor: AvatarColor;
   role: BillRole;
   status: PaymentStatus;
 };
@@ -23,6 +27,8 @@ export type BillItemDto = {
   name: string;
   price: number;
   qty: number;
+  taxBp: number;
+  serviceBp: number;
   eaterIds: string[];
 };
 
@@ -31,6 +37,7 @@ export type BillListItemDto = {
   title: string;
   date: string;
   inviteCode: string;
+  chargeMode: ChargeMode;
   taxBp: number;
   serviceBp: number;
   locked: boolean;
@@ -47,6 +54,7 @@ export type BillDetailDto = {
   title: string;
   date: string;
   inviteCode: string;
+  chargeMode: ChargeMode;
   taxBp: number;
   serviceBp: number;
   locked: boolean;
@@ -85,6 +93,21 @@ export type NotificationDto = {
   destination: NotificationDestination;
   read: boolean;
   createdAt: string;
+};
+
+export type UserProfileDto = {
+  id: string;
+  name: string;
+  email: string;
+  avatarColor: AvatarColor;
+  onboarded: boolean;
+  createdAt: string;
+};
+
+export type ProfileStatsDto = {
+  totalBills: number;
+  hostedBills: number;
+  joinedBills: number;
 };
 
 export type ActionFailure = {

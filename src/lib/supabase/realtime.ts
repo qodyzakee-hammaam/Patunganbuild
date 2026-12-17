@@ -121,7 +121,7 @@ export function useAuthTabSync(onAuthChange: (event: "login" | "logout") => void
 }
 
 export type RealtimeTableSubscription = {
-  table: "bills" | "bill_members" | "items" | "item_eaters" | "notifications";
+  table: "bills" | "bill_members" | "items" | "item_eaters" | "notifications" | "profiles";
   event?: "*" | "INSERT" | "UPDATE" | "DELETE";
   filter?: string;
 };

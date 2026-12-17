@@ -2,7 +2,7 @@
 
 import { revalidatePath } from "next/cache";
 import { headers } from "next/headers";
-import { afterSignIn } from "../../lib/auth/navigation";
+import { afterSignIn, inviteQuery } from "../../lib/auth/navigation";
 import { createAuthClient } from "../../lib/supabase/server";
 import type { ActionResult } from "../../types/bill";
 import { loginSchema, registerSchema } from "../../validations/auth";
@@ -38,14 +38,16 @@ export async function loginWithEmailAction(raw: unknown): Promise<ActionResult<{
       throw invalid("Email atau kata sandi tidak cocok.");
     }
 
-    await ensureProfile({
+    const profile = await ensureProfile({
       id: data.user.id,
       email: data.user.email,
       name: readMetadataName(data.user.user_metadata),
     });
 
     revalidatePath("/", "layout");
-    return { redirectTo: afterSignIn(input.inviteCode ?? "") };
+    const invite = input.inviteCode ?? "";
+    const redirectTo = profile.onboarded ? afterSignIn(invite) : `/onboarding${inviteQuery(invite)}`;
+    return { redirectTo };
   });
 }
 
@@ -79,6 +81,7 @@ export async function registerWithEmailAction(
         id: data.user.id,
         email: data.user.email,
         name: input.name,
+        markOnboarded: true,
       });
       revalidatePath("/", "layout");
       return { needsConfirmation: false, redirectTo: afterSignIn(input.inviteCode ?? "") };

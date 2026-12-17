@@ -15,6 +15,7 @@ async function Invite({ params }: PageProps<"/join/[code]">) {
 
   const profile = await getViewerProfile();
   if (!profile) redirect(`/login${inviteQuery(normalized)}`);
+  if (!profile.onboarded) redirect(`/onboarding${inviteQuery(normalized)}`);
 
   const preview = await getMyInvitationPreview(normalized);
   if (!preview) {

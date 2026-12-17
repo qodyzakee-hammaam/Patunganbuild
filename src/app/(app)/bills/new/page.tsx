@@ -10,6 +10,7 @@ async function NewBillContent() {
   await io();
   const profile = await getViewerProfile();
   if (!profile) redirect("/login");
+  if (!profile.onboarded) redirect("/onboarding");
   const today = new Date().toISOString().slice(0, 10);
   return <NewBillForm defaultDate={today} />;
 }

@@ -11,6 +11,7 @@ async function Detail({ params }: PageProps<"/bills/[billId]">) {
   const { billId } = await params;
   const profile = await getViewerProfile();
   if (!profile) redirect("/login");
+  if (!profile.onboarded) redirect("/onboarding");
 
   const bill = await getMyBillDetailOrNull(billId);
   if (!bill) {

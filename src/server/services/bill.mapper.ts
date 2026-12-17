@@ -1,5 +1,6 @@
 import "server-only";
 import { percentToBasisPoints } from "../../domain/money";
+import { defaultAvatarColor, isAvatarColor } from "../../domain/profile";
 import { settleWithHost } from "../../domain/settle";
 import { changedTotals, summarizeBill } from "../../domain/split";
 import type { Prisma } from "../../generated/prisma/client";
@@ -9,7 +10,7 @@ import { notFound } from "../errors";
 
 export const billDetailInclude = {
   members: {
-    include: { user: { select: { id: true, name: true } } },
+    include: { user: { select: { id: true, name: true, avatarColor: true } } },
     orderBy: [{ role: "asc" }, { joinedAt: "asc" }, { userId: "asc" }],
   },
   items: {
@@ -43,11 +44,13 @@ export function formatIsoDate(date: Date) {
 
 export function toSplitSnapshot(bill: LoadedBill) {
   return {
+    chargeMode: bill.chargeMode,
     taxBp: percentToBasisPoints(bill.taxPercent.toString()),
     serviceBp: percentToBasisPoints(bill.servicePercent.toString()),
     members: bill.members.map((member): BillMemberDto => ({
       id: member.userId,
       name: member.user.name,
+      avatarColor: isAvatarColor(member.user.avatarColor) ? member.user.avatarColor : defaultAvatarColor,
       role: member.role,
       status: member.status,
     })),
@@ -56,6 +59,8 @@ export function toSplitSnapshot(bill: LoadedBill) {
       name: item.name,
       price: item.price,
       qty: item.qty,
+      taxBp: percentToBasisPoints(item.taxPercent.toString()),
+      serviceBp: percentToBasisPoints(item.servicePercent.toString()),
       eaterIds: item.eaters.map((eater) => eater.userId),
     })),
   };
@@ -72,6 +77,7 @@ export function toBillDetailDto(bill: LoadedBill, viewerId: string): BillDetailD
     title: bill.title,
     date: formatIsoDate(bill.billDate),
     inviteCode: bill.inviteCode,
+    chargeMode: bill.chargeMode,
     taxBp: snapshot.taxBp,
     serviceBp: snapshot.serviceBp,
     locked: bill.locked,
@@ -102,6 +108,7 @@ export function toBillListItemDto(bill: LoadedBill, viewerId: string): BillListI
     title: bill.title,
     date: formatIsoDate(bill.billDate),
     inviteCode: bill.inviteCode,
+    chargeMode: bill.chargeMode,
     taxBp: snapshot.taxBp,
     serviceBp: snapshot.serviceBp,
     locked: bill.locked,

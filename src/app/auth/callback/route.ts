@@ -1,6 +1,6 @@
 import { cookies } from "next/headers";
 import type { NextRequest } from "next/server";
-import { afterSignIn } from "../../../lib/auth/navigation";
+import { afterSignIn, inviteQuery } from "../../../lib/auth/navigation";
 import { authErrorUrl, authRedirect, googleFlowCookie, readGoogleFlow, requestOrigin, shouldSetSecureCookies } from "../../../lib/auth/oauth";
 import { createAuthClient } from "../../../lib/supabase/server";
 import { syncAuthenticatedProfile } from "../../../server/queries/bills";
@@ -21,14 +21,16 @@ export async function GET(request: NextRequest) {
       const { data, error } = await supabase.auth.exchangeCodeForSession(code);
       if (!error && data.user) {
         const metaName = data.user.user_metadata?.full_name ?? data.user.user_metadata?.name;
-        await syncAuthenticatedProfile({
+        const profile = await syncAuthenticatedProfile({
           id: data.user.id,
           email: data.user.email,
           name: typeof metaName === "string" ? metaName : null,
         });
-        return authRedirect(new URL(afterSignIn(flow.invite), origin));
+        const target = profile.onboarded ? afterSignIn(flow.invite) : `/onboarding${inviteQuery(flow.invite)}`;
+        return authRedirect(new URL(target, origin));
       }
-    } catch {
+    } catch (error) {
+      console.error("[patungan:oauth-callback]", error instanceof Error ? error.message : "Unexpected error");
       return authRedirect(authErrorUrl(origin, flow, "failed"));
     }
   }

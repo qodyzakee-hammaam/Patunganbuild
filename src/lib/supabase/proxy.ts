@@ -3,15 +3,17 @@ import { NextResponse, type NextRequest } from "next/server";
 import { inviteQuery, normalizeInviteCode } from "../auth/navigation";
 import { shouldSetSecureCookies } from "../auth/oauth";
 
-const protectedPrefixes = ["/bills", "/join"];
+const protectedPrefixes = ["/bills", "/join", "/profile", "/onboarding"];
 
 function isProtectedPath(pathname: string) {
   return protectedPrefixes.some((prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`));
 }
 
 function loginRedirectUrl(request: NextRequest) {
-  const { pathname } = request.nextUrl;
-  const code = pathname.startsWith("/join/") ? normalizeInviteCode(pathname.slice("/join/".length)) : "";
+  const { pathname, searchParams } = request.nextUrl;
+  const fromPath = pathname.startsWith("/join/") ? normalizeInviteCode(pathname.slice("/join/".length)) : "";
+  const fromQuery = normalizeInviteCode(searchParams.get("undangan"));
+  const code = fromPath || fromQuery;
   const url = request.nextUrl.clone();
   url.pathname = "/login";
   url.search = inviteQuery(code);

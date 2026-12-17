@@ -67,6 +67,7 @@
   display: grid;
   gap: 16px;
   align-content: start;
+  min-width: 0;
 }
 
 .auth-invite-pill {
@@ -134,6 +135,7 @@
 .auth-card {
   display: grid;
   gap: 18px;
+  min-width: 0;
   padding: clamp(20px, 3.2vw, 34px);
   border: 1px solid var(--line);
   border-radius: 22px;
@@ -222,6 +224,7 @@
 .auth-field {
   display: grid;
   gap: 6px;
+  min-width: 0;
 }
 
 .auth-field-header {
@@ -418,7 +421,7 @@
 
 @media (max-width: 510px) {
   .auth-nav {
-    min-height: 64px;
+    min-height: 62px;
   }
 
   .auth-back {
@@ -438,6 +441,23 @@
 
   .auth-workspace {
     padding-block: 18px 32px;
+  }
+}
+
+@media (max-width: 380px) {
+  .auth-card {
+    padding: 15px;
+    gap: 13px;
+  }
+
+  .auth-tab {
+    padding: 6px 10px;
+    font-size: 13px;
+  }
+
+  .auth-google {
+    padding: 9px 12px;
+    font-size: 13px;
   }
 }
 

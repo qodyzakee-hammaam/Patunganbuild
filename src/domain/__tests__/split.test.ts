@@ -90,4 +90,51 @@ describe("split", () => {
 
     expect(changedTotals(before, after)).toEqual(["raka"]);
   });
+
+  it("calculates tax and service per item in PER_ITEM mode without taxing tax-free items", () => {
+    const result = summarizeBill({
+      chargeMode: "PER_ITEM",
+      taxBp: 1000, // ignored in PER_ITEM mode
+      serviceBp: 500, // ignored in PER_ITEM mode
+      members,
+      items: [
+        // Raka & Nadia share taxed food (10% tax + 5% service on 100_000 = 10k tax, 5k service)
+        { price: 50_000, qty: 2, eaterIds: ["raka", "nadia"], taxBp: 1000, serviceBp: 500 },
+        // Dimas only orders tax-free mineral water (0% tax, 0% service)
+        { price: 10_000, qty: 1, eaterIds: ["dimas"], taxBp: 0, serviceBp: 0 },
+      ],
+    });
+
+    expect(result.subtotal).toBe(110_000);
+    expect(result.tax).toBe(10_000);
+    expect(result.service).toBe(5_000);
+    expect(result.total).toBe(125_000);
+
+    const byId = Object.fromEntries(result.members.map((m) => [m.id, m]));
+    expect(byId.raka).toMatchObject({ subtotal: 50_000, tax: 5_000, service: 2_500, total: 57_500 });
+    expect(byId.nadia).toMatchObject({ subtotal: 50_000, tax: 5_000, service: 2_500, total: 57_500 });
+    expect(byId.dimas).toMatchObject({ subtotal: 10_000, tax: 0, service: 0, total: 10_000 });
+    expect(result.members.reduce((sum, m) => sum + m.total, 0)).toBe(result.total);
+  });
+
+  it("handles remainder and unassigned items accurately in PER_ITEM mode", () => {
+    const result = summarizeBill({
+      chargeMode: "PER_ITEM",
+      taxBp: 0,
+      serviceBp: 0,
+      members,
+      items: [
+        { price: 10_000, qty: 1, eaterIds: ["raka", "nadia", "dimas"], taxBp: 1000, serviceBp: 0 },
+        { price: 20_000, qty: 1, eaterIds: [], taxBp: 1000, serviceBp: 500 },
+      ],
+    });
+
+    expect(result.subtotal).toBe(30_000);
+    expect(result.unassigned).toBe(20_000);
+    expect(result.tax).toBe(3_000);
+    expect(result.service).toBe(1_000);
+    expect(result.total).toBe(34_000);
+    expect(result.members.reduce((s, m) => s + m.subtotal, 0)).toBe(10_000);
+    expect(result.members.reduce((s, m) => s + m.tax, 0)).toBe(1_000);
+  });
 });

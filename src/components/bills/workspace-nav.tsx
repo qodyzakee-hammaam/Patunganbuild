@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { useEffect } from "react";
+import { defaultAvatarColor, getAvatarTheme, getInitials, type AvatarColor } from "../../domain/profile";
 import { notifyAuthChanged, useAuthTabSync } from "../../lib/supabase/realtime";
 import { logoutAction } from "../../server/actions/auth";
 import type { NotificationDto } from "../../types/bill";
@@ -12,14 +13,17 @@ import { Alert, useServerAction } from "./ui-feedback";
 export function WorkspaceNavClient({
   userId,
   profileName,
+  avatarColor = defaultAvatarColor,
   notifications = [],
 }: {
   userId?: string | null;
   profileName: string | null;
+  avatarColor?: AvatarColor;
   notifications?: NotificationDto[];
 }) {
   const router = useRouter();
   const action = useServerAction();
+  const theme = getAvatarTheme(avatarColor);
 
   useEffect(() => {
     if (!userId) return;
@@ -61,9 +65,16 @@ export function WorkspaceNavClient({
       {profileName && userId ? (
         <div className="nav-profile">
           <NotificationCenter key={userId} userId={userId} entries={notifications} />
-          <span className="avatar" title={profileName} aria-hidden="true">
-            {profileName.slice(0, 1).toUpperCase()}
-          </span>
+          <Link className="nav-profile-link" href="/profile" title={`Profil ${profileName}`}>
+            <span
+              className="avatar"
+              style={{ background: theme.bg, color: theme.fg }}
+              aria-hidden="true"
+            >
+              {getInitials(profileName)}
+            </span>
+            <span className="nav-profile-name">{profileName}</span>
+          </Link>
           <button className="text-link" disabled={action.pending} onClick={handleLogout}>
             {action.pending ? "Keluar…" : "Keluar"}
           </button>
